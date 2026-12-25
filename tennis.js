@@ -288,6 +288,21 @@ function updateView() {
   ];
 }
 
+/* ---------- Accueil : les mieux classés à la fin de l'archive ---------- */
+let topTour = 'atp';
+function tennisHome() {
+  const { value, error } = live('tennis-top', 1e9, () => local('top.json'));
+  if (error && !value) return [];
+  const list = value?.[topTour];
+  return [h('section', null, h('h2', null, `Top 12 à Roland-Garros ${list?.year || 2026}`),
+    seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], topTour, (v) => { topTour = v; render(); }, 'plain'),
+    h('div', { class: 'scrollx rail', 'data-rail': `top-${topTour}` }, list ? list.rows.map(([id, rank, name, country, won, lost, aces, photo]) => {
+      const p = { id: `${topTour}:${id}`, name, color: tourColor(topTour), photo, team: `${topTour.toUpperCase()} · ${country}` };
+      return tile(p, `${rank}`, `${won} V, ${lost} D${aces == null ? '' : ` · ${dec(aces)} aces`}`, () => visit('tennis', p, { stat: 'win', n: 1, dir: 'over' }), rank === 1 ? 're' : 'e');
+    }) : [0, 1, 2].map(() => h('div', { class: 'tile ghost' }))))];
+}
+const surfaceBadge = (g) => h('span', { class: `crest court s-${g.surface === '?' ? 'x' : g.surface}`, title: SURFACES[g.surface] || '' }, g.round);
+
 const tourColor = (tour) => (tour === 'atp' ? '12406b' : '5a2a78');
 
 /* ---------- Le sport, tel qu'app.js l'utilise ---------- */
@@ -312,9 +327,11 @@ SPORTS.tennis = {
   nicknames: { nole: 'djokovic', rafa: 'nadal', carlitos: 'alcaraz' },
   title: 'Tennis',
   placeholder: 'Joueur, ou « Sinner 10 aces »',
-  examples: ['Sinner 8 aces', 'Swiatek victoire', 'Sabalenka 3 breaks', 'Alcaraz 22 jeux dans le match'],
+  examples: ['Sinner 8 aces', 'Swiatek victoire', 'Sabalenka 3 breaks'],
   footer: ['Archive : ', ['Jeff Sackmann / Tennis Abstract', 'https://www.tennisabstract.com/'], ' via ', ['OpenTennisData', 'https://github.com/OpenTennisData/opentennisdata'], ', licence ', ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/'], ', données adaptées. Tableaux principaux en simple, forfaits exclus. Stats de service depuis 1991 (ATP) et surtout depuis 2016 (WTA).'],
   noData: (name) => `Aucun match trouvé pour ${name}.`,
+  home: tennisHome,
+  badge: surfaceBadge,
   update: { title: 'Résultats tennis', status, view: updateView, open: () => { feedback = ''; } },
 
   async search(name) {
@@ -353,14 +370,15 @@ SPORTS.tennis = {
 
   filters: [
     { key: 'surface', label: 'Surface', options: [['all', 'Toutes surfaces'], ['H', 'Dur'], ['C', 'Terre battue'], ['G', 'Gazon'], ['P', 'Moquette']], test: (g, v) => g.surface === v },
-    { key: 'comp', label: 'Tournoi', options: [['all', 'Tous les tournois'], ['G', 'Grand Chelem'], ['M', 'Masters / WTA 1000'], ['F', 'Finales de fin d\'année'], ['T', 'Autres tournois'], ['D', 'Coupe Davis / BJK Cup'], ['E', 'JO et équipes']], test: (g, v) => g.comp === v },
+    { key: 'comp', label: 'Tournoi', options: [['all', 'Tous les tournois'], ['G', 'Grand Chelem'], ['M', 'Masters / WTA 1000'], ['F', 'Finales de fin d\'année'], ['T', 'Autre tournoi'], ['D', 'Coupe Davis / BJK Cup'], ['E', 'JO et équipes']], test: (g, v) => g.comp === v },
     { key: 'rank', label: 'Classement adverse', options: [['all', 'Tous classements'], ['10', 'Contre le top 10'], ['20', 'Contre le top 20'], ['50', 'Contre le top 50'], ['51', 'Contre 51e et au-delà']], test: (g, v) => g.oppRank != null && (v === '51' ? g.oppRank > 50 : g.oppRank <= Number(v)) },
+    { key: 'res', label: 'Résultat', options: [['all', 'Victoires + défaites'], ['w', 'Victoire'], ['l', 'Défaite']], test: (g, v) => (v === 'w') === g.win },
   ],
   month: (g) => g.date.toLocaleDateString('fr-FR', { timeZone: 'UTC', month: 'short' }),
   axisLabel: (g) => plain(g.oppName).split(/[ -]/).at(-1).slice(0, 3).toUpperCase(),
   lastText: (g) => `à ${g.tourney}, ${when(g)}`,
   tip: (g) => [`contre ${g.oppName}${g.oppRank ? ` (${g.oppRank}e)` : ''}`, `${g.win ? 'victoire' : 'défaite'} ${g.score}`, `${g.tourney}, ${ROUND_NAMES[g.round] || g.round}`, `${SURFACES[g.surface] || ''}, ${when(g)}`],
-  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney}, ${g.round} · ${when(g)}`],
+  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney} · ${when(g)}`],
   headline: [['Bilan', record], ['Aces', mean1('ace')], ['Doubles f.', mean1('df')], ['% 1res b.', mean1('fs')]],
   columns: [
     ['Date', when, true], ['Tournoi', (g) => `${g.tourney}, ${g.round}`, true], ['Adversaire', (g) => `${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, true],

@@ -65,7 +65,7 @@ async function searchPlayers(name, signal) {
   for (const c of nba.value?.items || []) {
     if (!found.has(c.id)) found.set(c.id, { id: c.id, name: c.displayName, team: c.teamRelationships?.[0]?.displayName || '' });
   }
-  return [...found.values()].slice(0, 10).map((p) => ({ ...p, photo: `https://a.espncdn.com/i/headshots/nba/players/full/${p.id}.png` }));
+  return [...found.values()].slice(0, 10).map((p) => ({ ...p, photo: face(p.id) }));
 }
 
 const cache = new Map();
@@ -127,9 +127,120 @@ function parseLog(data) {
     }
   }
   games.sort((a, b) => a.date - b.date);
+  games.forEach((g, i) => { g.tired = i > 0 && g.date - games[i - 1].date < 36 * 36e5; }); // a joué la veille
   return { season, seasons, games };
 }
 
+/* ---------- Équipes, matchs du jour, meilleurs joueurs ---------- */
+const SITE = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
+const face = (id) => `https://a.espncdn.com/combiner/i?img=/i/headshots/nba/players/full/${id}.png&w=350&h=254`;
+const teamLogo = (abbr, dark) => `https://a.espncdn.com/combiner/i?img=/i/teamlogos/nba/500${dark ? '-dark' : ''}/${abbr.toLowerCase()}.png&w=160&h=160&transparent=true`;
+const POSITIONS = { G: 'arrière', F: 'ailier', C: 'pivot', PG: 'meneur', SG: 'arrière', SF: 'ailier', PF: 'ailier fort', GF: 'arrière-ailier', FC: 'ailier-pivot' };
+const INJURIES = { out: 'Absent', 'day-to-day': 'Incertain', questionable: 'Incertain', doubtful: 'Peu probable', suspension: 'Suspendu', 'injured reserve': 'Absent' };
+const injury = (list) => INJURIES[(list?.[0]?.status || '').toLowerCase()] || null;
+// Une couleur trop claire (jaune, blanc) laisse la place à la seconde couleur de l'équipe.
+const teamInk = (team) => {
+  const ok = (c) => /^[0-9a-f]{6}$/i.test(c || '');
+  if (!ok(team?.color)) return '2a313c';
+  return luminance(team.color) > 0.3 && ok(team.alternateColor) && luminance(team.alternateColor) < 0.3 ? team.alternateColor : team.color;
+};
+
+async function loadDay() {
+  const data = await getJSON(`${SITE}/scoreboard`);
+  return (data.events || []).map((e) => {
+    const side = (where) => {
+      const c = e.competitions[0].competitors.find((x) => x.homeAway === where);
+      return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.shortDisplayName || c.team.displayName, color: teamInk(c.team), score: Number(c.score) || 0, record: c.records?.[0]?.summary || '' };
+    };
+    const { type, period, displayClock } = e.status;
+    const late = { STATUS_HALFTIME: 'Mi-temps', STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé' }[type.name];
+    return {
+      id: e.id, date: new Date(e.date), state: type.state, home: side('home'), away: side('away'),
+      note: late || (type.state === 'in' ? `${period > 4 ? 'Prol.' : `QT${period}`} ${displayClock}` : type.state === 'post' ? 'Terminé' : ''),
+    };
+  });
+}
+const day = () => live('nba-jour', 45e3, loadDay);
+
+const TOPS = { pts: ['offensive', 'avgPoints'], reb: ['general', 'avgRebounds'], ast: ['offensive', 'avgAssists'], tpm: ['offensive', 'avgThreePointFieldGoalsMade'], stl: ['defensive', 'avgSteals'], blk: ['defensive', 'avgBlocks'] };
+async function loadTops(k) {
+  const [group, name] = TOPS[k];
+  const data = await getJSON(`${API}/common/v3/sports/basketball/nba/statistics/byathlete?isqualified=true&limit=12&sort=${group}.${name}:desc`);
+  const at = data.categories.find((c) => c.name === group).names.indexOf(name);
+  return data.athletes.map(({ athlete: a, categories }) => ({
+    id: a.id, name: a.displayName, color: teamInk(a.teams?.[0]), photo: face(a.id), team: a.teams?.[0]?.displayName || a.teamName || '',
+    value: Number(categories.find((c) => c.name === group).totals[at]),
+  }));
+}
+
+// L'effectif d'une équipe, des plus gros marqueurs aux autres.
+async function loadTeam(team) {
+  const [roster, stats] = await Promise.allSettled([getJSON(`${SITE}/teams/${team.id}/roster`), getJSON(`${SITE}/teams/${team.id}/athletes/statistics`)]);
+  if (roster.status === 'rejected') throw roster.reason;
+  const means = new Map();
+  for (const l of stats.value?.results?.[0]?.leaders || []) {
+    const all = Object.fromEntries((l.statistics || []).flatMap((c) => c.stats || []).map((x) => [x.name, x.value]));
+    means.set(l.athlete.id, { pts: all.avgPoints || 0, reb: all.avgRebounds || 0, ast: all.avgAssists || 0 });
+  }
+  return roster.value.athletes.map((a) => ({
+    id: a.id, name: a.displayName, color: team.color, photo: face(a.id), team: team.name, out: injury(a.injuries), pos: POSITIONS[a.position?.abbreviation] || '', mean: means.get(a.id),
+  })).sort((a, b) => (b.mean?.pts ?? -1) - (a.mean?.pts ?? -1));
+}
+
+const logoImg = (abbr, dark) => h('img', { alt: '', src: teamLogo(abbr, dark), onload: (e) => e.target.parentElement?.classList.add('has'), onerror: (e) => e.target.remove() });
+const teamBadge = (abbr, dark = darkMode.matches) => h('span', { class: 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, dark));
+
+function gameCard(g) {
+  const side = (t) => h('span', { class: 'g-side' }, teamBadge(t.abbr, true), h('b', null, t.name), h('small', null, t.record));
+  const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), h('small', null, dayWord(g.date))]
+    : [g.state !== 'pre' && h('b', { class: 'num' }, `${g.away.score} - ${g.home.score}`), h('small', { class: g.state === 'in' ? 'onair' : null }, g.note)];
+  return h('button', { type: 'button', class: 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
+    'aria-label': `${g.away.name} chez ${g.home.name}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}` : `${g.away.score} à ${g.home.score}, ${g.note}`}`, onclick: () => openGame(g) },
+  side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home));
+}
+
+let shownTeam = null;
+function openGame(g) {
+  shownTeam = g.away.id;
+  openSheet(`${g.away.name} - ${g.home.name}`, () => {
+    const team = [g.away, g.home].find((t) => t.id === shownTeam);
+    const box = live(`nba-equipe-${team.id}`, 3e5, () => loadTeam(team));
+    const line = (p) => personRow({ ...p, s: 'nba' }, p.mean ? `${dec(p.mean.pts)} pts · ${dec(p.mean.reb)} reb · ${dec(p.mean.ast)} pas` : `${p.pos ? `${p.pos}, ` : ''}pas encore joué`,
+      () => visit('nba', p, { stat: 'pts', n: Math.max(5, Math.floor((p.mean?.pts || 10) / 5) * 5), dir: 'over' }, p.mean && String(CURRENT)), p.out && h('span', { class: 'tag' }, p.out));
+    return [
+      seg('Équipe', [[g.away.id, g.away.name], [g.home.id, g.home.name]], shownTeam, (v) => { shownTeam = v; redraw(); }),
+      box.value ? h('div', { class: 'list' }, box.value.map(line))
+        : box.error ? h('p', { class: 'empty' }, 'L\'effectif n\'a pas pu être chargé, réessaie dans un instant.') : skeletonList(7),
+    ];
+  });
+}
+
+let topStat = 'pts';
+function nbaHome() {
+  const games = day(), tops = live(`nba-top-${topStat}`, 36e5, () => loadTops(topStat));
+  const out = [];
+  if (!games.error || games.value) {
+    out.push(h('section', null, h('h2', null, 'Matchs du jour'),
+      games.value && !games.value.length ? h('p', { class: 'note' }, 'Pas de match NBA aujourd\'hui.')
+        : h('div', { class: 'scrollx rail', 'data-rail': 'jour' }, games.value ? games.value.map(gameCard) : [0, 1].map(() => h('div', { class: 'game ghost' })))));
+  }
+  if (!tops.error || tops.value) {
+    out.push(h('section', null, h('h2', null, 'Meilleurs de la saison'),
+      h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(TOPS).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, STATS[k].chip))),
+      h('div', { class: 'scrollx rail', 'data-rail': `top-${topStat}` }, tops.value ? tops.value.map((p) => tile(p, dec(p.value), STATS[topStat].many, () => visit('nba', p, { stat: topStat, n: Math.max(1, Math.floor(p.value)), dir: 'over' }, String(CURRENT))))
+        : [0, 1, 2].map(() => h('div', { class: 'tile ghost' })))));
+  }
+  return out;
+}
+
+async function loadNext(id, team) {
+  const data = await getJSON(`${ATHLETES}/${id}/overview`);
+  const ev = data.nextGame?.league?.events?.[0];
+  if (!ev || ev.status === 'post' || !ev.competitors) return null;
+  const them = ev.competitors.find((c) => c.id !== team), us = ev.competitors.find((c) => c.id === team);
+  if (!them || !us) return null;
+  return { date: new Date(ev.date), home: us.homeAway === 'home', opp: them.abbreviation, oppName: them.displayName, short: them.name, onair: ev.status === 'in' };
+}
 
 const nbaDay = (d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) => d.toLocaleDateString('fr-FR', { timeZone: 'America/New_York', ...opts });
 
@@ -143,7 +254,7 @@ SPORTS.nba = {
   nicknames: NICKNAMES,
   title: 'Basket',
   placeholder: 'Joueur, ou « LeBron 25 pts »',
-  examples: ['LeBron James 20 pts', 'Wembanyama 3 contres', 'Stephen Curry 5 tirs à 3', 'Jokic triple-double'],
+  examples: ['LeBron 20 pts', 'Wembanyama 3 contres', 'Jokic triple-double'],
   footer: ['Données ESPN, match par match depuis 1993-94. Présaison et All-Star Game exclus. Dates américaines.'],
   noData: (name) => `Pas de matchs détaillés pour ${name}. ESPN fournit le match par match à partir de la saison 1993-94.`,
   search: searchPlayers,
@@ -157,14 +268,29 @@ SPORTS.nba = {
     return {
       player: {
         id, name: a.displayName, active: a.active !== false,
-        color: /^[0-9a-f]{6}$/i.test(a.team?.color || '') ? a.team.color : '2a313c',
-        photo: `https://a.espncdn.com/i/headshots/nba/players/full/${id}.png`,
-        info: [a.team?.displayName, a.displayJersey, a.position?.abbreviation, a.active === false && 'plus en activité'],
+        color: teamInk(a.team), photo: face(id), team: a.team?.id || null, out: a.active !== false ? injury(a.injuries) : null,
+        crest: a.active !== false && a.team?.abbreviation ? teamLogo(a.team.abbreviation, true) : null,
+        info: [a.team?.displayName, a.displayJersey, POSITIONS[a.position?.abbreviation], a.active === false && 'plus en activité'],
       },
       seasons: latest.seasons,
       recent: [...(previous?.games || []), ...latest.games],
       partial: latest.seasons.length > 2, // la série peut remonter avant les deux saisons chargées
     };
+  },
+
+  home: nbaHome,
+  tick: day,
+  badge: (g, dark) => teamBadge(g.opp, dark),
+  // undefined : en cours de chargement ; null : pas de match prévu.
+  next(p) {
+    if (!p.active || !p.team) return null;
+    const box = live(`nba-suite-${p.id}`, 6e5, () => loadNext(p.id, p.team));
+    return box.error ? null : box.value;
+  },
+  // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
+  tonight(p) {
+    const g = p?.team && day().value?.find((x) => x.state !== 'post' && (x.home.id === p.team || x.away.id === p.team));
+    return g ? { date: g.date, onair: g.state === 'in', text: g.home.id === p.team ? `vs ${g.away.name}` : `@ ${g.home.name}` } : null;
   },
 
   // Par défaut : la saison dernière, sinon la plus récente disponible.
@@ -178,6 +304,8 @@ SPORTS.nba = {
   filters: [
     { key: 'comp', label: 'Compétition', options: [['all', 'Saison + playoffs'], ['reg', 'Saison régulière'], ['po', 'Playoffs et play-in']], test: (g, v) => (v === 'po') === g.playoff },
     { key: 'venue', label: 'Lieu', options: [['all', 'Domicile + extérieur'], ['home', 'Domicile'], ['away', 'Extérieur']], test: (g, v) => (v === 'home') === g.home },
+    { key: 'res', label: 'Résultat', options: [['all', 'Victoires + défaites'], ['w', 'Victoire'], ['l', 'Défaite']], test: (g, v) => (v === 'w') === g.win },
+    { key: 'rest', label: 'Repos', options: [['all', 'Tous'], ['no', 'A joué la veille'], ['yes', 'Reposé']], test: (g, v) => (v === 'no') === g.tired },
   ],
   month: (g) => nbaDay(g.date, { month: 'short' }),
   axisLabel: (g) => g.opp,

@@ -1,5 +1,5 @@
 // Réseau d'abord, cache en secours : données fraîches en ligne, dernière version vue hors ligne.
-const CACHE = 'cotecote-v1';
+const CACHE = 'cotecote-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'nba.js', 'tennis.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

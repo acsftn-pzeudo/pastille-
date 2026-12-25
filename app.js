@@ -48,7 +48,7 @@ const MAX_N = 400;
 const TABS = { suivis: 'Suivis', nba: 'Basket', tennis: 'Tennis' };
 const S = {
   root: 'nba', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
-  bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0,
+  bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null,
   editing: false, push: false, rootY: 0,
 };
 const sport = () => SPORTS[S.sport];
@@ -75,7 +75,7 @@ const has = (g) => measured(S.sport, S.bet)(g);
 const passes = (g) => passing(S.sport, S.bet)(g);
 
 const active = (k) => S.filters[k] && S.filters[k] !== 'all';
-const keep = (g) => sport().filters.every((f) => !active(f.key) || f.test(g, S.filters[f.key])) && (!active('opp') || S.filters.opp === g.opp);
+const keep = (g, skip) => sport().filters.every((f) => f.key === skip || !active(f.key) || f.test(g, S.filters[f.key])) && (skip === 'opp' || !active('opp') || S.filters.opp === g.opp);
 const lastN = () => Number(/^last(\d+)$/.exec(S.period)?.[1] || 0);
 const visible = () => (lastN() ? S.recent.filter((g) => keep(g) && has(g)).slice(-lastN()) : S.games.filter((g) => keep(g) && has(g)));
 const missing = () => (lastN() ? 0 : S.games.filter((g) => keep(g) && !has(g)).length);
@@ -83,7 +83,7 @@ const missing = () => (lastN() ? 0 : S.games.filter((g) => keep(g) && !has(g)).l
 const units = (st, n) => (st.show ? st.show(n) : `${n} ${n > 1 ? st.many : st.one}`);
 function betName(b = S.bet, key = S.sport) {
   const st = SPORTS[key].stats[b.stat];
-  return st.fixed ? st.chip : `${units(st, b.n)} ou ${b.dir === 'over' ? '+' : 'moins'}`;
+  return st.fixed ? st.chip : `${units(st, b.n)} ou ${b.dir === 'over' ? '+' : 'moins'}`;
 }
 const oppName = (id) => [...S.games, ...S.recent].find((g) => g.opp === id)?.oppName || id;
 const filterNames = () => [
@@ -114,13 +114,15 @@ function writeHash() {
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function goTab(root) {
-  closeDialogs();
-  const same = S.root === root && !S.player;
-  Object.assign(S, { root, token: S.token + 1, player: null, error: null, busy: false, editing: false });
-  if (root !== 'suivis') setSport(root);
-  store.set('tab', root);
-  render();
-  scrollTo({ top: 0, behavior: same && !calm.matches ? 'smooth' : 'instant' });
+  if (S.root === root && !S.player) { closeDialogs(); scrollTo({ top: 0, behavior: calm.matches ? 'instant' : 'smooth' }); return; }
+  move('tab', () => {
+    closeDialogs();
+    Object.assign(S, { root, token: S.token + 1, player: null, error: null, busy: false, editing: false });
+    if (root !== 'suivis') setSport(root);
+    store.set('tab', root);
+    render();
+    scrollTo({ top: 0, behavior: 'instant' });
+  });
 }
 function setSport(key) {
   if (key === S.sport) return;
@@ -128,12 +130,16 @@ function setSport(key) {
   S.bet = { ...sport().firstBet };
 }
 // Ouvre un joueur depuis l'interface : le bouton retour ramène à l'écran d'avant.
-function visit(key, p, bet) {
-  closeDialogs();
-  S.editing = false;
-  if (!S.player) { S.rootY = scrollY; S.push = true; }
-  setSport(key);
-  openPlayer(p.id, bet && { stat: bet.stat, n: bet.n, dir: bet.dir }, null, p);
+function visit(key, p, bet, period = null) {
+  const first = !S.player;
+  if (first) S.rootY = scrollY;
+  move('push', () => {
+    closeDialogs();
+    S.editing = false;
+    if (first) S.push = true;
+    setSport(key);
+    openPlayer(p.id, bet && { stat: bet.stat, n: bet.n, dir: bet.dir }, period, p);
+  });
 }
 function goBack() {
   if (history.state?.from) history.back(); else goTab(S.root);
@@ -157,7 +163,7 @@ async function openPlayer(id, bet, period, hint) {
       later.then((src) => {
         if (!src || S.player !== player || player.photo === src) return;
         player.photo = src;
-        main.querySelector('.who .ava')?.append(photo(src));
+        main.querySelector('.h-face')?.replaceChildren(photo(src));
         remember(player);
         store.set('suivis', follows().map((f) => (f.s === key && f.id === id ? { ...f, photo: src } : f)));
       });
@@ -225,10 +231,12 @@ const currentFollow = () => ({ s: S.sport, id: S.player.id, name: S.player.name,
 const forms = new Map(); // derniers matchs des joueurs suivis
 
 function toggleFollow() {
-  const f = currentFollow(), list = follows();
-  const known = list.some((x) => sameBet(x, f));
-  store.set('suivis', known ? list.filter((x) => !sameBet(x, f)) : [f, ...list]);
+  const f = currentFollow(), before = follows();
+  const known = before.some((x) => sameBet(x, f));
+  store.set('suivis', known ? before.filter((x) => !sameBet(x, f)) : [f, ...before]);
   render();
+  if (known) toast('Retiré des Suivis', 'Annuler', () => { store.set('suivis', before); render(); });
+  else { main.querySelector('.star[data-k="follow"]')?.classList.add('pop'); toast('Ajouté aux Suivis', 'Voir', () => goTab('suivis')); }
 }
 
 let loadingForms = false;
@@ -240,7 +248,7 @@ async function loadForms() {
     for (let f = next(); f; f = next()) {
       const key = followKey(f);
       forms.set(key, null);
-      try { forms.set(key, (await SPORTS[f.s].open(f.id)).recent); } catch { forms.set(key, 'erreur'); }
+      try { const { recent, player } = await SPORTS[f.s].open(f.id); forms.set(key, { recent, player }); } catch { forms.set(key, 'erreur'); }
       if (S.root === 'suivis' && !S.player) render();
     }
   };
@@ -282,10 +290,10 @@ const track = (rate) => h('span', { class: 'track', 'aria-hidden': 'true' }, h('
 // Remplace le contenu en gardant le focus et le défilement des rangées.
 function swap(root, nodes) {
   const focus = root.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-  const scrolls = [...root.querySelectorAll('.scrollx')].map((el) => el.scrollLeft);
+  const scrolls = new Map([...root.querySelectorAll('.scrollx')].map((el, i) => [el.dataset.rail || i, el.scrollLeft]));
   root.replaceChildren(...nodes);
   root.querySelectorAll('.scrollx').forEach((el, i) => {
-    el.scrollLeft = scrolls[i] || 0;
+    el.scrollLeft = scrolls.get(el.dataset.rail || i) || 0;
     const on = el.querySelector('[aria-pressed="true"]');
     if (!on) return;
     const a = on.getBoundingClientRect(), b = el.getBoundingClientRect();
@@ -296,6 +304,82 @@ function swap(root, nodes) {
 
 const wide = matchMedia('(min-width: 700px)');
 
+/* ---------- Couleurs, dates, données en direct ---------- */
+const darkMode = matchMedia('(prefers-color-scheme: dark)');
+const channels = (hex) => [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+function luminance(hex) {
+  const [r, g, b] = channels(hex).map((v) => (v / 255) ** 2.2);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+// Couleur d'équipe ajustée pour qu'un texte blanc reste toujours lisible dessus.
+function deep(hex) {
+  let c = channels(/^[0-9a-f]{6}$/i.test(hex || '') ? hex : '2a313c');
+  const text = () => c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  while (luminance(text()) > 0.13) c = c.map((v) => v * 0.93);
+  if (luminance(text()) < 0.012) c = c.map((v) => v * 0.8 + 36);
+  return `#${text()}`;
+}
+const hour = (d) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+function dayWord(d) {
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const gap = Math.round((start(d) - start(new Date())) / 864e5), at = d.getHours();
+  if (gap === 0) return at < 6 ? 'Cette nuit' : at >= 18 ? 'Ce soir' : 'Aujourd\'hui';
+  if (gap === 1) return at < 6 ? 'Cette nuit' : 'Demain';
+  const text = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+// Donnée chargée en arrière-plan : on affiche ce qu'on a, puis l'écran se complète tout seul.
+const stock = new Map();
+function live(key, ttl, load) {
+  if (!stock.has(key)) stock.set(key, { at: 0 });
+  const box = stock.get(key);
+  if (!box.busy && Date.now() - box.at > ttl) {
+    box.busy = true;
+    const old = JSON.stringify([box.value, Boolean(box.error)]);
+    load().then((v) => { box.value = v; box.error = null; }, (e) => { box.error = e; }).then(() => {
+      box.busy = false;
+      box.at = box.error ? Date.now() - ttl + Math.min(ttl, 2e4) : Date.now(); // après un échec, on réessaie plus tôt
+      if (JSON.stringify([box.value, Boolean(box.error)]) !== old) redraw();
+    });
+  }
+  return box;
+}
+function redraw() {
+  if (!S.player) { render(); return; }
+  const next = S.player.name && nextView();
+  main.querySelector('.hero .slot')?.replaceChildren(...(next ? [next] : []));
+  if (sheetView) swap($('sheet-body'), sheetView());
+}
+
+/* ---------- Pièces communes ---------- */
+const personRow = (p, sub, onclick, extra) => h('button', { type: 'button', class: 'item', onclick }, avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), sub && h('small', null, sub)), extra, chevron());
+const skeletonList = (n) => h('div', { class: 'list', 'aria-label': 'Chargement' }, Array.from({ length: n }, () => h('div', { class: 'item' }, h('i', { class: 'ghost g-dot' }), h('i', { class: 'ghost g-bar' }))));
+const tile = (p, value, unit, onclick, sup) => h('button', { type: 'button', class: 'tile', style: `--team:${deep(p.color)}`, onclick },
+  h('span', { class: 't-num num' }, value, sup && h('sup', null, sup)), h('small', null, unit), h('b', null, p.name),
+  photoOf(p) ? photo(p.photo) : h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')));
+const beadText = (g, st, ok) => (st.fixed ? (ok ? '✓' : '✗') : String(st.get(g)));
+const beads = (list, pass, st) => h('span', { class: 'beads num', role: 'img', 'aria-label': `Du plus ancien au plus récent : ${list.map((g) => (st.fixed ? (pass(g) ? 'passé' : 'raté') : st.get(g))).join(', ')}` },
+  list.map((g) => h('i', { class: `bead ${pass(g) ? 'ok' : 'ko'}` }, beadText(g, st, pass(g)))));
+
+let toastTimer;
+function toast(text, action, run) {
+  const box = $('toast');
+  box.replaceChildren(h('span', null, text), ...(action ? [h('button', { type: 'button', onclick: () => { box.hidden = true; run(); } }, action)] : []));
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, action ? 5000 : 2600);
+}
+
+// Glissement entre écrans, comme une appli ; changement direct si le navigateur ne sait pas faire.
+function move(kind, fn) {
+  if (!document.startViewTransition || calm.matches || document.hidden) { fn(); return; }
+  document.documentElement.dataset.nav = wide.matches ? 'tab' : kind;
+  const change = document.startViewTransition(() => { fn(); });
+  change.ready.catch(() => { /* transition sautée : l'écran est quand même à jour */ });
+  change.finished.catch(() => {}).then(() => { delete document.documentElement.dataset.nav; });
+}
+
 function render() {
   hideTip();
   writeHash();
@@ -305,90 +389,94 @@ function render() {
   document.body.classList.toggle('playing', Boolean(p));
   $('back').hidden = !p;
   $('back').lastElementChild.textContent = TABS[S.root];
-  $('title').replaceChildren(h('span', null, name));
   document.title = name ? `${name} | CoteCote` : 'CoteCote';
   const credits = !p && S.root === 'suivis' ? [] : sport().footer;
   $('foot').replaceChildren(...credits.map((x) => (Array.isArray(x) ? h('a', { href: x[1], target: '_blank', rel: 'noopener' }, x[0]) : x)));
   swap(main, [p ? playerView() : S.root === 'suivis' ? followsView() : homeView()]);
+  setTitle();
+  setSky();
   if (main.querySelector('.scroll')) drawChart(visible());
+  if (p) animateResult(); else shownScore = null;
   if (sheetView) swap($('sheet-body'), sheetView());
+}
+function setTitle() {
+  const p = S.player, list = p?.name ? visible() : [];
+  $('title').replaceChildren(h('span', null, p?.name || p?.hint?.name || ''), ...(list.length ? [h('small', null, `${list.filter(passes).length}/${list.length} · ${betName()}`)] : []));
+}
+// Le haut de l'écran prend la couleur du joueur, sur téléphone.
+function setSky() {
+  const p = S.player;
+  const color = p && !wide.matches ? deep((p.name ? p : p.hint)?.color) : '';
+  document.documentElement.style.setProperty('--sky', color || 'var(--plane)');
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.dataset.base ||= m.content; m.content = color || m.dataset.base; });
 }
 
 /* ---------- Écrans d'accueil ---------- */
-function playerRow(p) {
-  return h('button', { type: 'button', class: 'item', onclick: () => visit(p.s, p) }, avatar(p),
-    h('span', { class: 'txt' }, h('b', null, p.name), p.team && h('small', null, p.team)), chevron());
-}
-
+const tail = (name) => name.split(' ').slice(1).join(' ') || name;
 function homeView() {
   const recents = recentsOf(S.sport);
   const up = sport().update;
-  return h('div', { class: 'page' },
+  return h('div', { class: 'page wide' },
     h('div', null,
-      h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, sport().title)),
+      h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
       h('button', { type: 'button', class: 'field', onclick: openFinder }, icon('find'), sport().placeholder)),
-    recents.length > 0 && h('section', null, h('h2', null, 'Vus récemment'), h('div', { class: 'list' }, recents.map(playerRow))),
-    h('section', null, h('h2', null, 'Essaie par exemple'),
-      h('div', { class: 'ideas' }, sport().examples.map((t) => h('button', { type: 'button', class: 'pill', onclick: () => runExample(t) }, t)))),
+    recents.length > 0 && h('section', null, h('h2', null, 'Vus récemment'), h('div', { class: 'scrollx heads', 'data-rail': 'recents' },
+      recents.map((p) => h('button', { type: 'button', class: 'head', 'aria-label': p.name, onclick: () => visit(p.s, p) }, avatar(p), h('span', null, tail(p.name)))))),
+    sport().home(),
     up && h('section', null, h('h2', null, 'Données'),
-      h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => { up.open(); openSheet(up.title, up.view); } }, icon('sync'),
+      h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => { up.open(); openSheet(up.title, up.view); } }, h('span', { class: 'glyph' }, icon('sync')),
         h('span', { class: 'txt' }, h('b', null, 'Mettre à jour les résultats'), up.status()), chevron()))));
 }
 
 function followsView() {
   const list = follows();
+  const head = (extra) => h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, 'Suivis'), extra);
   if (!list.length) {
-    return h('div', { class: 'page' }, h('div', null, h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, 'Suivis')),
-      h('div', { class: 'card empty' }, h('b', null, 'Garde tes paris sous la main'), 'Ouvre un joueur, règle la stat et le seuil, puis touche Suivre. Ses 10 derniers matchs s\'afficheront ici.',
+    const sample = [28, 31, 17, 25, 22, 19, 33, 27, 24, 30].map((v) => h('i', { class: `bead ${v >= 20 ? 'ok' : 'ko'}` }, String(v)));
+    return h('div', { class: 'page' }, h('div', null, head(),
+      h('div', { class: 'card empty' }, h('span', { class: 'beads num', 'aria-hidden': 'true' }, sample), h('b', null, 'Garde tes paris sous la main'), 'Ouvre un joueur, règle la stat et le seuil, puis touche Suivre. Ses 10 derniers matchs s\'afficheront ici.',
         h('button', { type: 'button', class: 'primary', onclick: openFinder }, 'Chercher un joueur'))));
   }
   queueMicrotask(loadForms);
+  const tonight = (f) => SPORTS[f.s].tonight?.(forms.get(followKey(f))?.player);
+  const soon = list.filter(tonight), rest = list.filter((f) => !tonight(f));
+  const block = (title, some) => some.length > 0 && h('section', null, title && h('h2', null, title), h('div', { class: 'follows' }, some.map((f) => followCard(f, tonight(f)))));
   return h('div', { class: 'page wide' },
-    h('div', null,
-      h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, 'Suivis'),
-        h('button', { type: 'button', class: 'link', 'data-k': 'edit', onclick: update(() => { S.editing = !S.editing; }) }, S.editing ? 'OK' : 'Modifier')),
-      h('div', { class: 'follows' }, list.map(followCard))),
-    h('p', { class: 'note' }, 'Sur les 10 derniers matchs. Le plus récent est à droite.'));
+    h('div', null, head(h('button', { type: 'button', class: 'link', 'data-k': 'edit', onclick: update(() => { S.editing = !S.editing; }) }, S.editing ? 'OK' : 'Modifier')),
+      !soon.length && block('', rest)),
+    soon.length > 0 && block('Jouent aujourd\'hui', soon),
+    soon.length > 0 && block('Les autres', rest),
+    h('p', { class: 'note' }, 'Les 10 derniers matchs, le plus récent à droite.'));
 }
 
 function unfollow(f) {
-  store.set('suivis', follows().filter((x) => !sameBet(x, f)));
+  const before = follows();
+  store.set('suivis', before.filter((x) => !sameBet(x, f)));
   if (!follows().length) S.editing = false;
   render();
+  toast('Retiré des Suivis', 'Annuler', () => { store.set('suivis', before); render(); });
 }
 
-function followCard(f) {
-  const recent = forms.get(followKey(f));
+function followCard(f, tonight) {
+  const form = forms.get(followKey(f));
   const st = SPORTS[f.s].stats[f.stat];
-  let value = '', foot = 'Chargement…';
-  if (recent === 'erreur') foot = 'Chargement impossible, touche pour réessayer';
-  else if (recent) {
+  let value = '', run = null, middle = h('span', { class: 'beads' }, Array.from({ length: 10 }, () => h('i', { class: 'bead wait' })));
+  if (form === 'erreur') middle = h('span', { class: 'note' }, 'Chargement impossible, touche pour réessayer');
+  else if (form) {
     const pass = passing(f.s, f);
-    const all = recent.filter(measured(f.s, f));
+    const all = form.recent.filter(measured(f.s, f));
     const ten = all.slice(-10);
-    const run = streak(all, pass);
+    run = ten.length ? streak(all, pass) : null;
     value = `${ten.filter(pass).length}/${ten.length}`;
-    foot = ten.length ? [ten.map((g) => h('i', { class: `dot ${pass(g) ? 'ok' : 'ko'}` })), h('span', { class: run.good ? 'good' : 'bad' }, streakText(st, run))] : 'Aucun match avec cette stat';
+    middle = ten.length ? beads(ten, pass, st) : h('span', { class: 'note' }, 'Aucun match avec cette stat');
   }
   return h('div', { class: 'follow' },
     S.editing && h('button', { type: 'button', class: 'remove', 'aria-label': `Ne plus suivre ${f.name}, ${betName(f, f.s)}`, onclick: () => unfollow(f) }, icon('minus')),
-    h('button', { type: 'button', class: 'card', onclick: () => { if (recent === 'erreur') forms.delete(followKey(f)); visit(f.s, f, f); } },
+    h('button', { type: 'button', class: 'card', onclick: () => { if (form === 'erreur') forms.delete(followKey(f)); visit(f.s, f, f); } },
       h('span', { class: 'f-top' }, avatar(f), h('span', { class: 'txt' }, h('b', null, f.name), h('small', null, betName(f, f.s))), h('span', { class: 'val' }, value)),
-      h('span', { class: 'f-dots' }, foot)));
-}
-
-async function runExample(text) {
-  const token = ++S.token;
-  const key = S.sport;
-  const { name, bet } = parseQuery(text, key);
-  main.firstElementChild.classList.add('busy');
-  try {
-    const [first] = await SPORTS[key].search(name);
-    if (token !== S.token) return;
-    if (first) visit(key, first, bet); else render();
-  } catch (e) {
-    if (token === S.token) main.replaceChildren(h('div', { class: 'card' }, errorView(e, () => { render(); runExample(text); })));
-  }
+      middle,
+      (run || tonight) && h('span', { class: 'f-foot' }, run && h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run)}`),
+        tonight && h('span', { class: tonight.onair ? 'onair' : null }, tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`))));
 }
 
 function errorView(e = S.error, retry = () => openPlayer(S.player.id, null, S.period, S.player.hint || S.player)) {
@@ -397,30 +485,60 @@ function errorView(e = S.error, retry = () => openPlayer(S.player.id, null, S.pe
 }
 
 /* ---------- Fiche joueur ---------- */
-function playerView() {
+function heroView() {
   const p = S.player;
   const shown = p.name ? p : p.hint || {};
-  const who = h('div', { class: 'who' }, avatar(shown), h('div', null, h('h1', null, shown.name || 'Chargement…'), h('p', null, p.info ? p.info.filter(Boolean).join(' · ') : shown.team || '')));
+  const words = (shown.name || '').split(' ');
+  const last = words.length > 1 ? words.slice(1).join(' ') : words[0];
+  const long = Math.max(...last.split(/[ -]/).map((w) => w.length));
+  const info = p.info ? p.info.filter(Boolean).join(' · ') : shown.team || '';
+  return h('header', { class: 'hero', style: `--team:${deep(shown.color)}` },
+    p.crest && h('img', { class: 'h-crest', alt: '', src: p.crest, onerror: (e) => e.target.remove() }),
+    h('div', { class: 'h-face' }, photoOf(shown) && photo(shown.photo)),
+    h('div', { class: 'h-text' },
+      h('h1', { class: long > 11 ? 'xs' : long > 8 ? 's' : null }, words.length > 1 && h('span', null, words[0]), last),
+      h('p', null, info), p.out && h('span', { class: 'tag' }, p.out)),
+    h('div', { class: 'slot' }, p.name ? nextView() : !S.error && sport().next && h('div', { class: 'next wait' })));
+}
+
+// Prochain match, avec le bilan du pari contre cet adversaire.
+function nextView() {
+  const nx = sport().next?.(S.player);
+  if (nx === undefined && sport().next) return h('div', { class: 'next wait' }); // place réservée : rien ne bouge à l'arrivée
+  if (!nx) return null;
+  const date = new Date(nx.date);
+  const met = S.recent.filter((g) => g.opp === nx.opp && has(g));
+  const here = lastN() > 0 || S.games.some((g) => g.opp === nx.opp);
+  const on = S.filters.opp === nx.opp;
+  return h(here ? 'button' : 'div', { type: here ? 'button' : null, class: 'next', 'data-k': 'next', 'aria-pressed': here ? String(on) : null, onclick: () => { if (here) { S.filters = { ...S.filters, opp: on ? 'all' : nx.opp }; render(); } } },
+    sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair' : null }, nx.onair ? 'En direct' : `${dayWord(date)} ${hour(date)}`)),
+    met.length > 0 && h('span', { class: 'n-met' }, h('b', { class: 'num' }, `${met.filter(passes).length}/${met.length}`), h('small', null, 'contre eux')));
+}
+
+const sideNodes = (list) => [resultView(list), controlsView(list)];
+
+function playerView() {
+  const p = S.player;
   const ghost = (px) => h('div', { class: 'ghost', style: `height:${px}px` });
-  const page = (side, body) => h('div', { class: 'player' }, h('div', { class: 'side' }, who, side), h('div', { class: 'body' }, body));
-  if (!p.name) return S.error ? page([], h('div', { class: 'card' }, errorView())) : page([ghost(264), ghost(230)], ghost(330));
-  if (!S.seasons.length && !S.busy) return page([], h('div', { class: 'card' }, S.error ? errorView() : h('p', { class: 'empty' }, sport().noData(p.name))));
+  const page = (side, body) => h('div', { class: 'player' }, heroView(), h('div', { class: 'side' }, side), h('div', { class: 'body' }, body));
+  if (!p.name) return S.error ? page([h('div', { class: 'card' }, errorView())], []) : page([ghost(292), ghost(290)], [ghost(330)]);
+  if (!S.seasons.length && !S.busy) return page([h('div', { class: 'card' }, S.error ? errorView() : h('p', { class: 'empty' }, sport().noData(p.name)))], []);
 
   const list = visible();
   const body = [];
   if (S.error) body.push(h('div', { class: 'card' }, errorView()));
-  else if (list.length) body.push(chartView(list), meansView());
+  else if (list.length) body.push(chartView(list), splitsView(), meansView());
   else if (S.busy) body.push(ghost(330));
   else {
     body.push(h('div', { class: 'card empty' }, missing() ? 'Cette stat n\'a pas été relevée sur cette période.' : 'Aucun match avec ces réglages.',
       filtersOn() > 0 && h('button', { type: 'button', class: 'primary', onclick: resetFilters }, 'Enlever les filtres')));
   }
-  body.push(seg('Affichage', [['games', 'Matchs'], ['career', 'Carrière']], S.tab, (v) => { S.tab = v; if (v === 'career') loadCareer(); render(); }));
+  body.push(seg('Affichage', [['games', 'Matchs'], ['career', 'Carrière']], S.tab, (v) => { S.tab = v; if (v === 'career') loadCareer(); render(); }, 'plain'));
   if (S.tab === 'career') body.push(careerView());
   else if (list.length && !S.error) body.push(matchesView(list));
-  const result = resultView(list);
-  if (S.busy) [result, ...body].forEach((n) => n.classList.add('busy'));
-  return page([controlsView(), result], body);
+  const side = sideNodes(list);
+  if (S.busy) [side[0], ...body].forEach((n) => n && n.classList.add('busy'));
+  return page(side, body);
 }
 
 const filtersOn = () => Object.keys(S.filters).filter(active).length;
@@ -431,30 +549,53 @@ function setStat(k) {
   render();
 }
 
-function controlsView() {
+function controlsView(list) {
   const { stat: key, n, dir } = S.bet;
   const first = sport().main.includes(key) ? sport().main : [key, ...sport().main];
   const quick = sport().quickSeasons(S.seasons);
   const others = S.seasons.filter((y) => !quick.includes(y));
   const old = others.includes(Number(S.period));
-  const count = filtersOn();
+  const worn = [...sport().filters.map((f) => f.key), 'opp'].filter(active);
   return h('section', { class: 'card controls', 'aria-label': 'Réglages du pari' },
-    h('div', { class: 'line' }, h('h2', null, 'Stat'), h('button', { type: 'button', class: 'link', 'data-k': 'all-stats', 'aria-label': 'Toutes les stats', onclick: () => openSheet('Toutes les stats', statsSheet) }, 'Toutes')),
-    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat' }, first.map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `stat-${k}`, 'aria-pressed': String(k === key), onclick: () => setStat(k) }, stats()[k].chip))),
+    h('div', { class: 'line' }, h('h2', null, 'Mon pari'), h('button', { type: 'button', class: 'link', 'data-k': 'all-stats', onclick: () => openSheet('Toutes les stats', statsSheet) }, 'Toutes les stats')),
+    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'stats' }, first.map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `stat-${k}`, 'aria-pressed': String(k === key), onclick: () => setStat(k) }, stats()[k].chip))),
     !stat().fixed && h('div', { class: 'bet' },
       h('div', { class: 'stepper' },
         h('button', { type: 'button', 'data-k': 'minus', 'aria-label': 'Baisser le seuil', onclick: () => setN(n - 1) }, icon('minus')),
         h('input', { class: 'num', type: 'number', min: 0, max: MAX_N, inputmode: 'numeric', 'data-k': 'n', 'aria-label': 'Seuil', value: n, onfocus: (e) => e.target.select(), onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, onchange: (e) => setN(e.target.value) }),
         h('button', { type: 'button', 'data-k': 'plus', 'aria-label': 'Monter le seuil', onclick: () => setN(n + 1) }, icon('plus'))),
       seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], dir, (v) => { S.bet = { ...S.bet, dir: v }; render(); })),
+    ladderView(list),
     seg('Période', [...quick.map((y) => [String(y), sport().seasonName(y)]), ['last10', '10 derniers'], ['last20', '20 derniers']], S.period, (v) => setPeriod(v), 'periods'),
     h('div', { class: others.length ? 'two' : '' },
       others.length > 0 && h('select', { class: `soft ${old ? 'on' : ''}`, 'data-k': 'season', 'aria-label': 'Autre saison', onchange: (e) => e.target.value && setPeriod(e.target.value) },
         h('option', { value: '', selected: !old }, 'Autre saison'), others.map((y) => h('option', { value: String(y), selected: S.period === String(y) }, sport().seasonName(y)))),
-      h('button', { type: 'button', class: `soft ${count ? 'on' : ''}`, 'data-k': 'filters', onclick: () => openSheet('Filtres', filtersSheet) }, icon('tune'), count ? `Filtres (${count})` : 'Filtres')));
+      h('button', { type: 'button', class: `soft ${worn.length ? 'on' : ''}`, 'data-k': 'filters', onclick: () => openSheet('Filtres', filtersSheet) }, icon('tune'), worn.length ? `Filtres (${worn.length})` : 'Filtres')),
+    worn.length > 0 && h('div', { class: 'worn' }, worn.map((k, i) => h('button', { type: 'button', 'aria-label': `Enlever le filtre ${filterNames()[i]}`, onclick: update(() => { S.filters = { ...S.filters, [k]: 'all' }; }) }, filterNames()[i], icon('close')))));
 }
 
-const statsSheet = () => [h('div', { class: 'choices' }, Object.entries(stats()).map(([k, st]) => h('button', { type: 'button', 'data-k': `all-${k}`, 'aria-pressed': String(k === S.bet.stat), onclick: () => { closeDialogs(); setStat(k); } }, st.chip)))];
+// Le taux de réussite à chaque seuil : on voit d'un coup d'œil où placer le pari.
+function ladderView(list) {
+  const st = stat(), { n, dir } = S.bet;
+  if (st.fixed || !list.length) return null;
+  const values = list.map(st.get);
+  const low = Math.min(...values), high = Math.max(...values);
+  const step = high - low <= 14 ? 1 : [2, 5, 10, 20, 50].find((t) => (high - low) / t <= 9) || 100;
+  const marks = new Set([n]);
+  for (let v = Math.max(1, Math.ceil(low / step) * step); v <= high; v += step) marks.add(v);
+  return h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Réussite à chaque seuil', 'data-rail': `ladder-${S.bet.stat}` }, [...marks].sort((a, b) => a - b).map((v) => {
+    const rate = Math.round((values.filter((x) => (dir === 'over' ? x >= v : x <= v)).length / values.length) * 100);
+    return h('button', { type: 'button', class: 'rung', 'data-k': `rung-${v}`, 'aria-pressed': String(v === n), 'aria-label': `${v} ou ${dir === 'over' ? 'plus' : 'moins'}, ${rate} %`, onclick: () => setN(v) },
+      h('b', { class: 'num' }, `${v}${dir === 'over' ? '+' : '−'}`), h('small', null, `${rate} %`), track(rate));
+  }));
+}
+
+function statsSheet() {
+  const all = lastN() ? visible() : S.games.filter((g) => keep(g));
+  const mean = (st) => (st.fixed ? null : average(all, st.get));
+  return [h('div', { class: 'choices' }, Object.entries(stats()).map(([k, st]) => h('button', { type: 'button', 'data-k': `all-${k}`, 'aria-pressed': String(k === S.bet.stat), onclick: () => { closeDialogs(); setStat(k); } },
+    st.chip, mean(st) && h('small', null, `${mean(st)} en moyenne`))))];
+}
 
 function filtersSheet() {
   const row = (k, label, options) => h('label', { class: 'item' }, h('span', null, label),
@@ -471,6 +612,8 @@ function filtersSheet() {
   ];
 }
 
+let shownScore = null; // dernier résultat affiché, point de départ de l'animation
+const RING = 2 * Math.PI * 52;
 function resultView(list) {
   const st = stat();
   const hits = list.filter(passes).length;
@@ -482,17 +625,79 @@ function resultView(list) {
   for (const g of list) { cur = passes(g) ? cur + 1 : 0; best = Math.max(best, cur); }
   const values = list.map(st.get);
   const on = follows().some((f) => sameBet(f, currentFollow()));
-  const fact = (k, v, cls = '') => h('div', null, h('dt', null, k), h('dd', { class: `num ${cls}` }, v));
+  const fact = (k, v) => h('div', null, h('dt', null, k), h('dd', { class: 'num' }, v));
+  const circle = (cls, dash) => s('circle', { class: cls, cx: 60, cy: 60, r: 52, 'stroke-dasharray': dash });
   return h('section', { class: 'card result', 'aria-label': 'Résultat' },
-    h('div', { class: 'line' }, h('div', { class: 'label' }, [betName(), periodName(), ...filterNames()].join(', ')),
-      h('button', { type: 'button', class: 'star', 'data-k': 'follow', 'aria-pressed': String(on), onclick: toggleFollow }, icon('star'), on ? 'Suivi' : 'Suivre')),
-    h('div', { class: 'big', role: 'status' }, h('span', null, `${hits}/${list.length}`), list.length > 0 && h('small', null, `${rate} %`)),
-    track(rate),
+    h('div', { class: 'line' }, h('h2', null, betName()),
+      h('div', { class: 'acts' }, list.length > 0 && h('button', { type: 'button', class: 'star only', 'data-k': 'share', 'aria-label': 'Partager', onclick: () => share(hits, list.length, rate) }, icon('share')),
+        h('button', { type: 'button', class: 'star', 'data-k': 'follow', 'aria-pressed': String(on), onclick: toggleFollow }, icon('star'), on ? 'Suivi' : 'Suivre'))),
+    h('div', { class: 'score' },
+      h('div', { class: 'ring' }, s('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, circle(list.length ? 'r-ko' : 'r-no'), rate > 0 && circle('r-ok', `${(RING * rate) / 100} ${RING}`)),
+        h('span', { class: 'num' }, list.length ? [h('b', { 'data-to': rate }, String(rate)), '%'] : '–')),
+      h('div', { class: 'tally' }, h('div', { class: 'big' }, h('span', { 'data-to': hits }, String(hits)), h('small', null, `/${list.length}`)),
+        h('p', { class: 'label', role: 'status' }, [periodName(), ...filterNames()].join(', ')))),
+    recent.length > 0 && h('div', { class: 'form' },
+      h('div', { class: 'line' }, h('h3', null, '10 derniers'), h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run, run.run === recent.length && S.data?.partial ? '+' : '')}`)),
+      beads(recent.slice(-10), passes, st),
+      h('p', { class: 'note' }, `Dernier match joué ${sport().lastText(recent.at(-1))}`)),
     h('dl', { class: 'facts' },
-      fact(S.player.active ? 'Série en cours' : 'Dernière série', recent.length ? streakText(st, run, run.run === recent.length && S.data?.partial ? '+' : '') : '–', recent.length ? (run.good ? 'good' : 'bad') : ''),
-      fact('Meilleure', String(best)),
-      st.show ? fact(st.words ? 'Défaites' : 'Ratés', String(list.length - hits)) : fact('Moyenne', average(list, st.get))),
-    h('p', { class: 'note' }, [recent.length > 0 && `Dernier match compté ${sport().lastText(recent.at(-1))}.`, !st.show && list.length > 0 && `Entre ${Math.min(...values)} et ${Math.max(...values)} sur la période.`].filter(Boolean).join(' ')));
+      st.fixed ? fact(st.words ? 'Défaites' : 'Ratés', String(list.length - hits)) : fact('Moyenne', average(list, st.get)),
+      !st.fixed && fact('Mini, maxi', list.length ? `${Math.min(...values)} à ${Math.max(...values)}` : '–'),
+      fact('Série max', String(best))));
+}
+
+function animateResult() {
+  const box = main.querySelector('.result');
+  if (!box || S.busy) return;
+  const nums = [...box.querySelectorAll('[data-to]')];
+  const to = nums.map((el) => Number(el.dataset.to));
+  const same = shownScore?.id === S.player.id && shownScore.to.length === 2;
+  const start = same ? shownScore.to : [0, 0];
+  shownScore = { id: S.player.id, to };
+  if (calm.matches || document.hidden || to.length < 2 || to.every((v, i) => v === start[i])) return;
+  const time = same ? 350 : 800;
+  const arc = (rate) => ({ strokeDasharray: `${(RING * rate) / 100} ${RING}` });
+  box.querySelector('.r-ok')?.animate([arc(start[0]), arc(to[0])], { duration: time, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  const t0 = performance.now();
+  const write = (x) => nums.forEach((el, i) => { el.textContent = String(Math.round(start[i] + (to[i] - start[i]) * (1 - (1 - x) ** 3))); });
+  const frame = (t) => { const x = Math.min(1, Math.max(0, (t - t0) / time)); write(x); if (x < 1) requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+  setTimeout(() => write(1), time + 80); // chiffre juste même si l'animation est coupée
+}
+
+async function share(hits, total, rate) {
+  const text = `${S.player.name}, ${betName()} : ${hits}/${total} (${rate} %), ${[periodName(), ...filterNames()].join(', ')}`;
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'CoteCote', text, url: location.href });
+    else { await navigator.clipboard.writeText(`${text}\n${location.href}`); toast('Copié, colle-le où tu veux'); }
+  } catch (e) { if (e.name !== 'AbortError') toast('Le partage n\'a pas marché'); }
+}
+
+/* ---------- Comparer : domicile ou extérieur, surface, adversaire… ---------- */
+function splitsView() {
+  const st = stat();
+  const pool = (skip) => {
+    const list = (lastN() ? S.recent : S.games).filter((g) => keep(g, skip) && has(g));
+    return lastN() ? list.slice(-lastN()) : list;
+  };
+  const groups = sport().filters.filter((f) => !(f.key === 'res' && st.words)).map((f) => {
+    const list = pool(f.key);
+    return { key: f.key, label: f.label, rows: f.options.slice(1).map(([v, t]) => [v, t, list.filter((g) => f.test(g, v))]) };
+  });
+  const met = new Map(), nx = sport().next?.(S.player)?.opp;
+  for (const g of pool('opp')) { if (!met.has(g.opp)) met.set(g.opp, [g.opp, g.oppName, []]); met.get(g.opp)[2].push(g); }
+  groups.push({ key: 'opp', label: 'Adversaire', rows: [...met.values()].sort((a, b) => (b[0] === nx) - (a[0] === nx) || b[2].length - a[2].length).slice(0, 6) });
+  const useful = groups.map((g) => ({ ...g, rows: g.rows.filter(([, , l]) => l.length) })).filter((g) => g.rows.length > 1);
+  if (!useful.length) return null;
+  const now = useful.find((g) => g.key === S.split) || useful.find((g) => g.key === 'venue') || useful[0];
+  return h('section', { class: 'card splits' }, h('h2', null, 'Comparer'),
+    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Comparer par', 'data-rail': 'splits' }, useful.map((g) => h('button', { type: 'button', class: 'chip', 'data-k': `split-${g.key}`, 'aria-pressed': String(g === now), onclick: update(() => { S.split = g.key; }) }, g.label))),
+    h('div', { class: 'rows' }, now.rows.map(([v, t, l]) => {
+      const hits = l.filter(passes).length, rate = Math.round((hits / l.length) * 100), on = S.filters[now.key] === v;
+      return h('button', { type: 'button', class: 'cmp', 'data-k': `cmp-${v}`, 'aria-pressed': String(on), onclick: update(() => { S.filters = { ...S.filters, [now.key]: on ? 'all' : v }; S.showAll = false; }) },
+        h('span', { class: 'c-name' }, t), h('span', { class: 'c-hits' }, `${hits}/${l.length}`), h('b', { class: 'num' }, `${rate} %`), track(rate));
+    })),
+    h('p', { class: 'note' }, 'Touche une ligne pour ne garder que ces matchs.'));
 }
 
 function meansView() {
@@ -502,25 +707,62 @@ function meansView() {
 }
 
 /* ---------- Graphique ---------- */
-function chartView(list) {
+const legendView = (list) => {
   const hits = list.filter(passes).length;
+  return h('div', { class: 'legend' }, h('span', null, h('i', { class: 'dot ok' }), `Passé (${hits})`), h('span', null, h('i', { class: 'dot ko' }), `Raté (${list.length - hits})`));
+};
+function chartView(list) {
   const none = missing();
   return h('section', { class: 'card chart' },
-    h('div', { class: 'line' }, h('h2', null, stat().title || stat().chip),
-      h('div', { class: 'legend' }, h('span', null, h('i', { class: 'dot ok' }), `Passé (${hits})`), h('span', null, h('i', { class: 'dot ko' }), `Raté (${list.length - hits})`))),
-    h('div', { class: 'plot' }, s('svg', { class: 'yaxis', 'aria-hidden': 'true' }), h('div', { class: 'scroll' })),
+    h('div', { class: 'line' }, h('h2', null, stat().title || stat().chip), legendView(list)),
+    h('div', { class: 'plot' }, s('svg', { class: 'yaxis', 'aria-hidden': 'true' }), h('div', { class: 'scroll' }), !stat().fixed && knobView()),
+    !stat().fixed && h('p', { class: 'note' }, 'Tire l\'étiquette bleue pour changer le seuil, touche une pastille pour voir le match.'),
     none > 0 && h('p', { class: 'note' }, `${none} match${none > 1 ? 's' : ''} sans cette stat, non compté${none > 1 ? 's' : ''}.`));
 }
 
-function drawChart(list) {
+// L'étiquette du seuil se tire de haut en bas ; tout se recalcule pendant le geste.
+let chart = null;
+function knobView() {
+  let held = null;
+  const slide = (e) => {
+    if (!held) return;
+    const at = e.clientY - knob.parentElement.getBoundingClientRect().top;
+    const v = held.min - 0.5 + ((held.bottom - at) / (held.bottom - held.top)) * (held.max - held.min + 1);
+    const n = Math.min(held.max, Math.max(held.min, Math.round(S.bet.dir === 'over' ? v + 0.5 : v - 0.5)));
+    if (n === S.bet.n) return;
+    S.bet = { ...S.bet, n };
+    const list = visible();
+    swap(main.querySelector('.side'), sideNodes(list));
+    main.querySelector('.legend').replaceWith(legendView(list));
+    setTitle();
+    drawChart(list, held);
+  };
+  const drop = () => {
+    if (!held) return;
+    held = null;
+    knob.classList.remove('held');
+    const box = main.querySelector('.result');
+    shownScore = { id: S.player.id, to: [...box.querySelectorAll('[data-to]')].map((el) => Number(el.dataset.to)) };
+    render();
+  };
+  const knob = h('button', { type: 'button', class: 'knob num', 'data-k': 'knob', role: 'slider', 'aria-label': 'Seuil', 'aria-orientation': 'vertical', 'aria-valuemin': 0, 'aria-valuemax': MAX_N,
+    onkeydown: (e) => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); setN(S.bet.n + by); } },
+    onpointerdown: (e) => { held = { ...chart }; knob.setPointerCapture(e.pointerId); knob.classList.add('held'); hideTip(); },
+    onpointermove: slide, onpointerup: drop, onpointercancel: drop });
+  return knob;
+}
+
+function drawChart(list, held) {
   const box = main.querySelector('.scroll');
   const axis = main.querySelector('.yaxis');
+  const knob = main.querySelector('.knob');
   const { n, dir } = S.bet;
   const { get, show: showValue } = stat();
-  const H = showValue ? 160 : wide.matches ? 320 : 250, top = 14, bottom = H - 32, axisW = 36;
+  const H = showValue ? 160 : wide.matches ? 320 : 260, top = 16, bottom = H - 32, axisW = showValue ? 34 : 54;
   const avail = box.parentElement.clientWidth - axisW;
   const step = Math.min(90, Math.max(avail > 700 ? 10 : 14, avail / list.length)); // au doigt, il faut des pastilles plus espacées
-  const radius = Math.min(6.5, step * 0.46);
+  const roomy = step >= 25 && !showValue; // assez de place pour écrire la valeur dans la pastille
+  const radius = roomy ? 12 : Math.min(6.5, step * 0.46);
   const W = Math.max(avail, step * list.length);
   // La ligne passe entre deux valeurs : une pastille n'est jamais dessus.
   const limit = dir === 'over' ? n - 0.5 : n + 0.5;
@@ -529,40 +771,60 @@ function drawChart(list) {
   const low = Math.min(...values, n);
   const peak = showValue ? 1 : Math.max(...values, n + 1, 3);
   const span = low > 25 ? peak - low + 5 : peak;
-  const tick = [1, 2, 5, 10, 20, 50].find((t) => span / t <= 5) || 100;
-  const min = low > 25 ? Math.max(0, Math.floor((low - 2) / tick) * tick) : 0;
-  const max = Math.ceil(peak / tick) * tick;
+  const tick = held?.tick || [1, 2, 5, 10, 20, 50].find((t) => span / t <= 5) || 100;
+  const min = held?.min ?? (low > 25 ? Math.max(0, Math.floor((low - 2) / tick) * tick) : 0);
+  const max = held?.max ?? Math.ceil(peak / tick) * tick;
   const y = (v) => bottom - ((v - min + 0.5) / (max - min + 1)) * (bottom - top);
   const x = (i) => step * (i + 0.5);
 
-  const svg = s('svg', { width: W, height: H, tabindex: 0, role: 'img', 'aria-label': `${betName()} : ${list.filter(passes).length} matchs réussis sur ${list.length}. Flèches gauche et droite pour parcourir, détail dans le tableau.` });
-  const band = s('rect', { class: 'hover', y: top, width: step, height: bottom - top, rx: 4, visibility: 'hidden' });
-  svg.append(band);
+  // Même graphique qu'avant (seul le seuil a bougé) : on garde le défilement et la ligne glisse.
+  const key = [S.sport, S.player.id, S.period, S.bet.stat, JSON.stringify(S.filters), W].join('|');
+  const before = chart?.key === key ? chart : null;
+  const scrolled = before ? before.left : W;
+  const svg = s('svg', { class: before ? null : 'fresh', width: W, height: H, tabindex: 0, role: 'img', 'aria-label': `${betName()} : ${list.filter(passes).length} matchs réussis sur ${list.length}. Flèches gauche et droite pour parcourir, détail dans la liste.` });
+  const band = s('rect', { class: 'hover', y: top, width: step, height: bottom - top, rx: 6, visibility: 'hidden' });
+  svg.append(s('rect', { class: 'zone', x: 0, width: W, y: dir === 'over' ? 0 : y(limit), height: Math.max(0, dir === 'over' ? y(limit) : bottom - y(limit)) }), band);
   axis.setAttribute('width', axisW);
   axis.setAttribute('height', H);
   axis.replaceChildren();
   if (!showValue) {
     for (let v = min; v <= max; v += tick) {
       svg.append(s('line', { class: 'grid', x1: 0, x2: W, y1: y(v), y2: y(v) }));
-      if (Math.abs(y(v) - y(limit)) > 14) axis.append(s('text', { x: axisW - 8, y: y(v) + 4, 'text-anchor': 'end' }, String(v)));
+      if (Math.abs(y(v) - y(limit)) > 20) axis.append(s('text', { x: axisW - 10, y: y(v) + 4, 'text-anchor': 'end' }, String(v)));
     }
-    axis.append(s('text', { class: 'th', x: axisW - 6, y: y(limit) + 4, 'text-anchor': 'end' }, `${n}${dir === 'over' ? '+' : '−'}`));
+    const label = `${n}${dir === 'over' ? '+' : '−'}`;
+    if (knob) {
+      knob.textContent = label;
+      knob.style.top = `${y(limit)}px`;
+      knob.setAttribute('aria-valuenow', n);
+      knob.setAttribute('aria-valuetext', betName());
+    } else axis.append(s('text', { class: 'th', x: axisW - 10, y: y(limit) + 4, 'text-anchor': 'end' }, label));
   } else {
     [['✓', 1], ['✗', 0]].forEach(([t, v]) => axis.append(s('text', { class: 'th', x: axisW - 10, y: y(v) + 5, 'text-anchor': 'end' }, t)));
   }
 
   let month = '', labelX = -99;
+  const late = (i) => (before ? null : `animation-delay:${Math.round((i / list.length) * 350)}ms`);
   list.forEach((g, i) => {
     const m = sport().month(g);
-    if (step >= 34) svg.append(s('text', { x: x(i), y: H - 12, 'text-anchor': 'middle' }, sport().axisLabel(g)));
+    if (step >= 26) svg.append(s('text', { class: 'opp', x: x(i), y: H - 12, 'text-anchor': 'middle' }, sport().axisLabel(g)));
     else if (m !== month) {
       if (x(i) - labelX > 38 && W - x(i) > 24) { svg.append(s('text', { x: x(i) - 5, y: H - 12 }, m)); labelX = x(i); }
       month = m;
     }
-    svg.append(s('line', { class: `stem ${passes(g) ? 'ok' : 'ko'}-s`, x1: x(i), x2: x(i), y1: y(limit), y2: y(get(g)) }));
+    svg.append(s('line', { class: `stem ${passes(g) ? 'ok' : 'ko'}-s`, style: late(i), x1: x(i), x2: x(i), y1: y(limit), y2: y(get(g)) }));
   });
-  svg.append(s('line', { class: 'limit', x1: 0, x2: W, y1: y(limit), y2: y(limit) }));
-  list.forEach((g, i) => svg.append(s('circle', { class: `pt ${passes(g) ? 'ok' : 'ko'}-f`, cx: x(i), cy: y(get(g)), r: radius })));
+  const line = s('line', { class: 'limit', x1: 0, x2: W, y1: y(limit), y2: y(limit) });
+  svg.append(line);
+  list.forEach((g, i) => {
+    svg.append(s('circle', { class: `pt ${roomy ? 'full ' : ''}${passes(g) ? 'ok' : 'ko'}-f`, style: late(i), cx: x(i), cy: y(get(g)), r: radius }));
+    if (roomy) svg.append(s('text', { class: 'in', style: late(i), x: x(i), y: y(get(g)) + 4, 'text-anchor': 'middle' }, String(get(g))));
+  });
+  if (before && !held && !calm.matches && before.line !== y(limit) && before.min === min && before.max === max) {
+    const from = before.line - y(limit), how = { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' };
+    line.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], how);
+    knob?.animate([{ transform: `translateY(calc(-50% + ${from}px))` }, { transform: 'translateY(-50%)' }], how);
+  }
 
   let at = -1;
   const show = (i) => {
@@ -589,9 +851,11 @@ function drawChart(list) {
     if (px < box.scrollLeft + step || px > box.scrollLeft + box.clientWidth - step) box.scrollLeft = px - box.clientWidth / 2;
     show(next);
   });
-  box.addEventListener('scroll', () => { if (at >= 0 && document.activeElement !== svg) clear(); });
+  const mine = { key, left: scrolled, line: y(limit), min, max, tick, top, bottom };
+  chart = mine;
   box.replaceChildren(svg);
-  box.scrollLeft = W; // les matchs les plus récents d'abord
+  box.scrollLeft = scrolled; // les matchs les plus récents d'abord
+  box.onscroll = () => { mine.left = box.scrollLeft; if (at >= 0 && document.activeElement !== svg) clear(); };
 }
 
 function showTip(px, py, ...kids) {
@@ -606,26 +870,24 @@ function showTip(px, py, ...kids) {
 function hideTip() { $('tip').hidden = true; }
 
 /* ---------- Matchs et carrière ---------- */
-const mark = (ok) => h('span', { class: `mark ${ok ? 'ok' : 'ko'}`, role: 'img', 'aria-label': ok ? 'Passé' : 'Raté' }, ok ? '✓' : '✗');
+const mark = (g, ok = passes(g)) => h('span', { class: `mark num ${ok ? 'ok' : 'ko'}`, role: 'img', 'aria-label': `${stat().fixed ? '' : `${stat().get(g)}, `}${ok ? 'passé' : 'raté'}` }, beadText(g, stat(), ok));
 const th = (t, left) => h('th', { scope: 'col', class: left ? 'l' : null }, t);
 
 function matchesView(list) {
   const rows = [...list].reverse();
   const shown = S.showAll ? rows : rows.slice(0, 15);
-  const { columns, row } = sport();
-  const { get, show, chip } = stat();
-  const asRow = (g) => h('tr', null, h('td', { class: 'l' }, mark(passes(g))), !show && h('td', { class: 'main' }, String(get(g))),
-    columns.map(([, fn, left]) => h('td', { class: left ? 'l' : null }, String(fn(g)))));
+  const { columns, row, badge } = sport();
+  const asRow = (g) => h('tr', null, h('td', { class: 'l' }, mark(g)), columns.map(([, fn, left]) => h('td', { class: left ? 'l' : null }, String(fn(g)))));
   // Sur téléphone, toucher un match déplie toutes ses stats.
   const asItem = (g) => {
     const [title, sub] = row(g);
     return h('details', { class: 'match' },
-      h('summary', { class: 'item' }, mark(passes(g)), h('span', { class: 'txt' }, h('b', null, title), h('small', null, sub)), !show && h('span', { class: 'val' }, String(get(g)))),
+      h('summary', { class: 'item' }, badge(g), h('span', { class: 'txt' }, h('b', null, title), h('small', null, sub)), mark(g)),
       h('dl', null, columns.filter(([, , left]) => left !== true).map(([t, fn]) => h('div', null, h('dt', null, t), h('dd', null, String(fn(g)))))));
   };
   return h('section', { class: 'body', 'aria-label': 'Tous les matchs' },
     wide.matches
-      ? h('div', { class: 'tablebox' }, h('table', null, h('thead', null, h('tr', null, th('', true), !show && th(chip), columns.map(([t, , left]) => th(t, left)))), h('tbody', null, shown.map(asRow))))
+      ? h('div', { class: 'tablebox' }, h('table', null, h('thead', null, h('tr', null, th(stat().fixed ? '' : stat().chip, true), columns.map(([t, , left]) => th(t, left)))), h('tbody', null, shown.map(asRow))))
       : h('div', { class: 'list' }, shown.map(asItem)),
     rows.length > shown.length && h('button', { type: 'button', class: 'more', onclick: update(() => { S.showAll = true; }) }, `Afficher les ${rows.length} matchs`));
 }
@@ -725,7 +987,9 @@ function listOptions(groups, note) {
 const sportsFirst = () => [S.sport, ...Object.keys(SPORTS).filter((k) => k !== S.sport)];
 function showRecents() {
   const groups = sportsFirst().map((key) => [`${TABS[key]}, vus récemment`, recentsOf(key).slice(0, 5).map((p) => ({ p, title: p.name, sub: p.team, run: () => visit(key, p) }))]);
-  listOptions(groups, groups.some(([, l]) => l.length) ? '' : 'Tape un nom, avec une stat si tu veux : « LeBron 25 pts », « Sinner 8 aces ».');
+  listOptions(groups, '');
+  const ideas = sportsFirst().flatMap((key) => SPORTS[key].examples);
+  results.append(h('h3', null, 'Tape un nom, ou directement un pari'), h('div', { class: 'ideas' }, ideas.map((t) => h('button', { type: 'button', class: 'pill', onclick: () => { input.value = t; input.dispatchEvent(new Event('input')); input.focus(); } }, t))));
 }
 
 async function lookup(keys, parsed) {
@@ -806,11 +1070,14 @@ function fromHash() {
   openPlayer(id, { stat: chosen, n, dir: q.get('sens') === 'under' && !stats()[chosen].fixed ? 'under' : 'over' }, q.get('p'), recentsOf(asked).find((p) => p.id === id));
 }
 history.scrollRestoration = 'manual';
-addEventListener('popstate', fromHash);
-wide.addEventListener('change', () => S.player && render());
+addEventListener('popstate', (e) => { if (e.hasUAVisualTransition) fromHash(); else move(S.player ? 'pop' : 'push', fromHash); });
+darkMode.addEventListener('change', render);
+// Scores en direct tant que l'écran est ouvert.
+setInterval(() => { if (!document.hidden && !S.player && S.root !== 'tennis' && !finder.open) SPORTS.nba.tick(); }, 45e3);
+wide.addEventListener('change', render);
 let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; hideTip(); if (main.querySelector('.scroll')) drawChart(visible()); } });
-addEventListener('scroll', () => { hideTip(); document.body.classList.toggle('scrolled', scrollY > 72); }, { passive: true });
+addEventListener('scroll', () => { hideTip(); document.body.classList.toggle('scrolled', scrollY > (S.player ? 150 : 72)); }, { passive: true });
 fromHash();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* le site marche aussi sans mode hors ligne */ });
