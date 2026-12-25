@@ -298,7 +298,7 @@ function tennisHome() {
     seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], topTour, (v) => { topTour = v; render(); }, 'plain'),
     h('div', { class: 'scrollx rail', 'data-rail': `top-${topTour}` }, list ? list.rows.map(([id, rank, name, country, won, lost, aces, photo]) => {
       const p = { id: `${topTour}:${id}`, name, color: tourColor(topTour), photo, team: `${topTour.toUpperCase()} · ${country}` };
-      return tile(p, `${rank}`, `${won} V, ${lost} D${aces == null ? '' : ` · ${dec(aces)} aces`}`, () => visit('tennis', p, { stat: 'win', n: 1, dir: 'over' }), rank === 1 ? 're' : 'e');
+      return tile(p, `${rank}`, `${won} V, ${lost} D${aces == null ? '' : ` · ${dec(aces)} aces`}`, () => visit('tennis', p, { stat: 'win', n: 1, dir: 'over' }), rank === 1 ? (p.id.startsWith('wta') ? 're' : 'er') : 'e');
     }) : [0, 1, 2].map(() => h('div', { class: 'tile ghost' }))))];
 }
 const surfaceBadge = (g) => h('span', { class: `crest court s-${g.surface === '?' ? 'x' : g.surface}`, title: SURFACES[g.surface] || '' }, g.round);

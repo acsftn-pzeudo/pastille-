@@ -59,7 +59,7 @@ const PARIS = (() => {
     h('button', { type: 'button', class: 'pick-in', onclick: onopen }, face(l),
       h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l)), h('small', null, sub)),
       h('span', { class: 'x-odds' }, h('b', { class: 'num' }, percent(l.p)), h('small', null, `cote ${cote(l.p)}`))),
-    addButton(l));
+    !SPORTS[l.s].started?.(l.gid) && addButton(l));
 
   // Le ticket avec les dernières infos connues (absents, matchs joués depuis) ; load = aller les chercher.
   const fresh = (load) => legs().map((l) => { const f = SPORTS[l.s]?.refresh?.(l, load); return f ? { ...l, p: f.p, u: f.u, gone: f.gone } : l; });
@@ -106,7 +106,7 @@ const PARIS = (() => {
     const c = together(now);
     const games = now.map((l) => l.gid), players = now.filter((l) => l.t === 'p').map((l) => l.id);
     const linked = now.some((l) => l.t === 'g' && games.filter((x) => x === l.gid).length > 1);
-    const box = h('div', { id: 'verdict', class: 'stack' }, verdict(c));
+    const box = h('div', { id: 'verdict', class: 'stack', 'data-solid': true }, verdict(c));
     const again = () => box.replaceChildren(...verdict(c));
     const save = () => {
       const ok = check(false);
@@ -118,7 +118,7 @@ const PARIS = (() => {
     };
     return [
       h('div', { class: 'card legs' }, now.map((l) => h('div', { class: 'leg' }, face(l),
-        h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l)), h('small', null, l.gone ? h('span', { class: 'bad' }, 'Annoncé absent') : l.match)),
+        h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l)), h('small', null, l.gone ? h('span', { class: 'bad' }, 'Annoncé absent') : SPORTS[l.s]?.started?.(l.gid) ? h('span', { class: 'bad' }, 'Match commencé') : l.match)),
         h('b', { class: 'num leg-p' }, l.p == null ? '–' : percent(l.p)),
         h('button', { type: 'button', class: 'drop', 'data-k': `drop-${slot(l)}`, 'aria-label': `Retirer ${l.name}, ${legText(l)}`, onclick: () => setLegs(legs().filter((x) => !same(x, l))) }, icon('close'))))),
       h('div', { class: 'card stack' },
@@ -156,72 +156,122 @@ const PARIS = (() => {
   const gain = (b) => ({ won: b.stake * (b.odds - 1), lost: -b.stake }[status(b)] || 0);
   const endOf = (b) => Math.max(b.at, ...b.legs.map((l) => l.date || 0));
 
-  const results = new Map(); // résultats des matchs suivis, relus toutes les 40 secondes
+  // Où en est une ligne : valeur du moment, chance recalculée, résultat dès qu'il est sûr.
   function follow(l) {
     if (l.res) return { ...l.res, done: true };
-    const r = results.get(l.gid)?.value;
-    if (l.t === 'm' || !r || r.state === 'pre') return {};
+    const r = l.gid && SPORTS.nba.peek(l.gid);
+    if (!r || r.state === 'pre') return {};
     if (r.state === 'off') return { note: r.note };
-    const line = r.players[l.id];
+    const line = r.players[l.id], done = r.state === 'post', live = !done;
     const v = l.t === 'g' ? { both: r.home + r.away, home: r.home, away: r.away }[l.who] : line ? SPORTS[l.s].stats[l.k].get(line) : null;
-    const done = r.state === 'post';
-    if (v == null) return { v, done, ok: null, note: done ? 'N\'a pas joué' : r.note };
+    if (v == null) return { v, done, live, ok: done ? null : undefined, note: done ? 'N\'a pas joué' : r.note, p: live && r.at < 1440 ? SPORTS.nba.chanceNow(l, r) : null }; // toujours sur le banc après la mi-temps : il ne jouera sans doute pas
     const ok = l.dir === 'over' ? (v >= l.n ? true : done ? false : undefined) : v > l.n ? false : done ? true : undefined; // un over atteint ne se perd plus
-    return { v, ok, done, note: r.note };
+    return { v, line, ok, done, live, note: r.note, p: live && ok === undefined ? SPORTS.nba.chanceNow(l, r) : null };
   }
-  let checking = false;
-  async function refresh() {
-    if (checking) return;
-    checking = true;
-    try {
-      const due = [...new Set(bets().filter((b) => status(b) === 'open').flatMap((b) => b.legs.filter((l) => l.gid && !l.res && l.date < Date.now()).map((l) => l.gid)))]
-        .filter((gid) => !(results.get(gid)?.at > Date.now() - 4e4));
-      if (!due.length) return;
-      for (let i = 0; i < due.length; i += 4) {
-        await Promise.all(due.slice(i, i + 4).map(async (gid) => { try { results.set(gid, { at: Date.now(), value: await SPORTS.nba.result(gid) }); } catch { /* on réessaiera au prochain passage */ } }));
-      }
-      settle();
-    } finally { checking = false; }
+  // Chance que tout le pari passe, maintenant. null si on ne sait pas (stat rare, ou même joueur dans deux lignes encore ouvertes).
+  function chanceOfBet(b) {
+    const seen = new Set();
+    let all = 1, going = false;
+    for (const l of b.legs) {
+      const f = follow(l);
+      going ||= Boolean(f.live || f.done);
+      if (f.ok === false) return { going: true, p: 0 };
+      if (f.ok || (f.done && f.ok === null)) continue;
+      const p = f.live ? f.p : l.p, key = l.t === 'p' ? l.id : `${l.gid}|${l.who}`;
+      if (p == null || seen.has(key)) all = null;
+      seen.add(key);
+      if (all != null) all *= p;
+    }
+    return { going, p: all };
+  }
+  // Va chercher les matchs des paris en cours, quatre à la fois ; vrai si un résultat vient d'être enregistré.
+  function refresh() {
+    let busy = 0;
+    for (const gid of new Set(bets().filter((b) => status(b) === 'open').flatMap((b) => b.legs.filter((l) => l.gid && !l.res && l.date < Date.now()).map((l) => l.gid)))) {
+      if (busy < 4 && SPORTS.nba.watch(gid).busy) busy += 1;
+    }
+    return settle();
   }
   function settle() {
-    const before = bets(), ended = [];
+    const ended = [];
     let changed = false;
-    const after = before.map((b) => {
+    const after = bets().map((b) => {
       if (status(b) !== 'open') return b;
       const next = { ...b, legs: b.legs.map((l) => { const f = l.res ? null : follow(l); if (!f?.done) return l; changed = true; return { ...l, res: { v: f.v ?? null, ok: f.ok ?? null, note: f.note || '' } }; }) };
       if (status(next) !== 'open') ended.push(next);
       return next;
     });
-    if (changed) saveBets(after);
-    if (S.root === 'paris' && !S.player) render();
-    if (!ended.length) return;
-    const sum = ended.reduce((a, b) => a + gain(b), 0), one = ended[0];
-    const text = ended.length > 1 ? `${ended.length} paris terminés : ${euro(sum, true)}` : `${{ won: 'Gagné', lost: 'Perdu', void: 'Remboursé', fix: 'À corriger' }[status(one)]} : ${nameOf(one)}${sum ? `, ${euro(sum, true)}` : ''}`;
-    if (S.root === 'paris' && !S.player) toast(text); else toast(text, 'Voir', () => goTab('paris'));
+    if (!changed) return false;
+    saveBets(after);
+    if (ended.length) {
+      const sum = ended.reduce((a, b) => a + gain(b), 0), one = ended[0];
+      const text = ended.length > 1 ? `${ended.length} paris terminés : ${euro(sum, true)}` : `${{ won: 'Gagné', lost: 'Perdu', void: 'Remboursé', fix: 'À corriger' }[status(one)]} : ${nameOf(one)}${sum ? `, ${euro(sum, true)}` : ''}`;
+      if (S.root === 'paris' && !S.player) toast(text); else toast(text, 'Voir', () => goTab('paris'));
+    }
+    return true;
   }
 
   const nameOf = (b) => (b.legs.length > 1 ? `Combiné, ${b.legs.length} paris` : b.legs[0].name);
   const mark = (state, text) => h('i', { class: `bead ${{ true: 'ok', false: 'ko' }[state] || 'off'}` }, text);
-  function legLine(l) {
-    const f = follow(l), live = !f.done && f.v !== undefined;
-    const when = l.date ? new Date(l.date) : null;
-    const text = f.done ? (f.ok == null ? 'Pas joué, pari annulé' : l.match) : live ? f.note : f.note || (l.t === 'm' ? '' : when > Date.now() ? `${dayWord(when)} ${hour(when)} · ${l.match}` : l.match);
-    const state = f.ok === true ? 'true' : f.ok === false ? 'false' : '';
-    return h('span', { class: 'b-leg' }, mark(state, f.v != null ? String(f.v) : f.done ? '–' : ''),
-      h('span', { class: 'txt' }, h('b', null, l.t === 'm' ? l.name : `${l.name}, ${legText(l)}`), text && h('small', { class: live ? 'onair' : null }, text)));
+  // Ce qu'il reste à faire, en clair. Double-double : pas de seuil, on montre les stats qui comptent.
+  const fixed = (l) => l.t === 'p' && SPORTS[l.s].stats[l.k].fixed;
+  const totals = (x) => `${x.pts} pts, ${x.reb} reb, ${x.ast} pas`;
+  function left(l, f) {
+    if (f.ok === true) return 'C\'est passé';
+    if (f.ok === false) return 'Raté';
+    if (f.v == null) return l.t === 'p' ? 'Pas encore entré en jeu' : '';
+    if (fixed(l)) return totals(f.line);
+    return l.dir === 'over' ? `Encore ${l.n - f.v}` : f.v === l.n ? 'Limite atteinte' : `Marge de ${l.n - f.v}`;
+  }
+  // Avancée en direct : chrono, ce qu'il reste, et la barre jusqu'au seuil.
+  const run = (l, f, quiet = false) => h('span', { class: `run ${f.ok === true ? 'r-ok' : f.ok === false ? 'r-ko' : ''}` },
+    h('span', { class: 'run-top' }, !quiet && h('small', { class: 'onair num' }, f.note), h('small', { class: 'left' }, left(l, f))),
+    f.v != null && !fixed(l) && track(l.n ? Math.min(100, (100 * f.v) / l.n) : 100));
+  // big : ligne détaillée qu'on peut toucher (ou ce qu'il faut faire au toucher). quiet : même match que la ligne d'avant, rien à répéter.
+  function legLine(l, big = false, quiet = false, alone = false) {
+    const f = follow(l), when = l.date ? new Date(l.date) : null;
+    const text = f.done && f.ok == null ? 'Pas joué, pari annulé' : quiet ? '' : f.done ? l.match : f.note || (l.t === 'm' ? '' : when > Date.now() ? `${dayWord(when)} ${hour(when)} · ${l.match}` : l.match);
+    const bead = fixed(l) && f.v != null ? (f.ok ? '✓' : f.done ? '✗' : '…') : f.v != null ? String(f.v) : f.done ? '–' : '';
+    const kids = [mark(f.ok === true ? 'true' : f.ok === false ? 'false' : '', bead),
+      h('span', { class: 'txt' }, big && l.t !== 'm' ? [h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l))] : h('b', null, l.t === 'm' ? l.name : `${l.t !== 'p' || l.name.length + legText(l).length < 32 ? l.name : `${l.name[0]}.\u00a0${tail(l.name)}`}, ${legText(l).replaceAll(' ', '\u00a0')}`), f.live ? run(l, f, quiet) : text && h('small', null, text)),
+      f.live && f.p != null && !alone && h('b', { class: 'num b-now', 'aria-label': `Chance en direct ${percent(f.p)}` }, percent(f.p))];
+    if (!big || l.t !== 'p') return h('span', { class: 'b-leg' }, kids);
+    const go = typeof big === 'function' ? () => big(l) : () => visit(l.s, { id: l.id, name: l.name, color: l.color, photo: SPORTS[l.s].face?.(l.id) }, { stat: l.k, n: l.n, dir: l.dir });
+    return h('button', { type: 'button', class: 'b-leg', 'data-k': `leg-${slot(l)}`, onclick: go }, kids, chevron());
   }
   const WORDS = { won: 'Gagné', lost: 'Perdu', void: 'Remboursé', fix: 'Cote à corriger', open: 'En cours' };
+  // Le coin en haut à droite : le résultat, ou la chance du moment.
+  function headline(b, st) {
+    if (st === 'won' || st === 'lost') return h('span', { class: `b-word ${st === 'won' ? 'good' : 'bad'}` }, h('b', { class: 'num' }, euro(gain(b), true)));
+    if (st !== 'open') return h('span', { class: 'b-word' }, st === 'void' ? h('b', null, WORDS.void) : WORDS[st]);
+    const { going, p } = chanceOfBet(b);
+    if (!going) return h('span', { class: 'b-word' }, WORDS.open);
+    if (p === 0) return h('span', { class: 'b-word bad' }, h('b', null, 'Raté'));
+    if (p === 1) return h('span', { class: 'b-word good' }, h('b', null, 'C\'est passé'));
+    return h('span', { class: 'b-word' }, p == null ? h('span', { class: 'onair' }, 'En direct') : [h('b', { class: 'num strong' }, percent(p)), ' en direct']);
+  }
   function betCard(b) {
-    const st = status(b), g = gain(b), manual = b.legs.some((l) => l.t === 'm');
+    const st = status(b), manual = b.legs.some((l) => l.t === 'm');
     return h('button', { type: 'button', class: `card bet-card b-${st}`, 'data-k': `bet-${b.id}`, onclick: () => openBet(b.id) },
-      h('span', { class: 'b-top' }, h('b', null, b.legs.length > 1 ? nameOf(b) : `${euro(b.stake)}, ${at(b.odds)}`), h('span', { class: `b-word ${st === 'won' ? 'good' : st === 'lost' ? 'bad' : ''}` }, DONE.includes(st) ? h('b', { class: 'num' }, st === 'void' ? 'Remboursé' : euro(g, true)) : WORDS[st])),
-      b.legs.map(legLine),
+      h('span', { class: 'b-top' }, h('b', null, b.legs.length > 1 ? nameOf(b) : `${euro(b.stake)}, ${at(b.odds)}`), headline(b, st)),
+      b.legs.map((l, i) => legLine(l, false, i > 0 && b.legs[i - 1].gid === l.gid, b.legs.length === 1)),
       h('span', { class: 'b-foot' }, b.legs.length > 1 && h('span', null, `${euro(b.stake)}, ${at(b.odds)}`),
         st === 'open' && h('span', null, manual ? 'Touche pour donner le résultat' : `Si ça passe : ${euro(b.stake * b.odds)}`),
         st === 'fix' && h('span', { class: 'bad' }, 'Un joueur n\'a pas joué : entre la cote recalculée par ton bookmaker'),
         DONE.includes(st) && h('span', null, new Date(endOf(b)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })), b.p != null && h('span', null, `Estimé ${percent(b.p)}`)));
   }
+  const running = () => bets().filter((b) => status(b) === 'open' && b.legs.some((l) => follow(l).live));
+  const group = (title, list, more) => list.length > 0 && h('section', { 'data-k': title }, h('h2', null, title), h('div', { class: 'bets' }, list.map(betCard)), more);
+  const now = () => group('Mes paris en direct', running()); // en haut de Basket et des Suivis
+  const on = (gid) => group('Mes paris sur ce match', bets().filter((b) => b.legs.some((l) => l.gid === gid)));
 
+  // Pendant le match : ce que vaut le pari à cet instant, pour juger une offre de retrait anticipé.
+  function cash(b) {
+    const { going, p } = status(b) === 'open' ? chanceOfBet(b) : {};
+    if (!going || !p || p === 1) return null;
+    return h('div', { class: 'card stack' }, h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance en direct'), h('dd', { class: 'num' }, percent(p))), h('div', null, h('dt', null, 'Valeur du pari'), h('dd', { class: 'num' }, euro(b.stake * b.odds * p)))),
+      h('p', { class: 'note' }, `Si ton bookmaker propose un cash out, compare avec cette valeur (gain possible x chance). La chance tient compte du score, du temps restant et des stats déjà faites${b.p != null ? `, elle était de ${percent(b.p)} avant le match` : ''}.`));
+  }
   function openBet(id) {
     const typedHere = {};
     openSheet('Mon pari', () => {
@@ -231,20 +281,21 @@ const PARIS = (() => {
       const drop = () => { const all = bets(); closeDialogs(); saveBets(all.filter((x) => x.id !== id)); render(); toast('Pari supprimé', 'Annuler', () => { saveBets(all); render(); }); };
       const auto = b.legs.some((l) => l.t === 'm') ? 'En cours' : 'Auto';
       return [
-        h('div', { class: 'card b-detail' }, b.legs.map(legLine)),
+        h('div', { class: 'card b-detail' }, b.legs.map((l, i) => legLine(l, true, i > 0 && b.legs[i - 1].gid === l.gid))),
+        cash(b),
         h('div', { class: 'card stack' }, h('div', { class: 'two' }, field('Cote', 'e-odds', show(b.odds), (v) => { typedHere.odds = v; }, { onchange: put('odds', 1) }), field('Mise (€)', 'e-stake', show(b.stake), (v) => { typedHere.stake = v; }, { onchange: put('stake', 0) })),
           status(b) === 'fix' && h('p', { class: 'note' }, 'Un joueur du combiné n\'a pas joué. Ton bookmaker a baissé la cote : recopie la nouvelle ici.'),
           h('div', { class: 'stack tight' }, h('h3', null, 'Résultat'), seg('Résultat', [['', auto], ['won', 'Gagné'], ['lost', 'Perdu'], ['void', 'Remboursé']], b.force || '', (v) => edit(id, { force: v || null }), 'small')),
           auto === 'Auto' && h('p', { class: 'note' }, 'En Auto, le site valide tout seul à la fin du match.')),
         h('button', { type: 'button', class: 'link bad', onclick: drop }, 'Supprimer ce pari')];
-    });
+    }, { kind: 'bet', keep: true });
   }
 
   function openManual() {
     oops = '';
     Object.assign(typed, { name: '', odds: '', stake: '' });
     openSheet('Autre pari', () => {
-      const box = h('div', { class: 'stack' }, verdict(null));
+      const box = h('div', { class: 'stack', 'data-solid': true }, verdict(null));
       const again = () => box.replaceChildren(...verdict(null));
       const save = () => { const ok = check(true); if (!ok) { paintSheet(); return; } add({ ...ok, p: null, legs: [{ t: 'm', name: typed.name.trim().slice(0, 120) }] }); Object.assign(typed, { name: '', odds: '', stake: '' }); closeDialogs(); render(); };
       return [h('p', { class: 'note' }, 'Pour un pari que le site ne connaît pas : tennis, foot, vainqueur d\'un match… Tu donneras le résultat toi-même.'),
@@ -271,7 +322,7 @@ const PARIS = (() => {
       showTip(r.left + (r.width * x(i)) / 100, r.top + (r.height * y(pts[i].v)) / 100, h('b', null, euro(pts[i].v, true)), h('div', null, nameOf(pts[i].b)), h('div', { class: gain(pts[i].b) >= 0 ? 'good' : 'bad' }, euro(gain(pts[i].b), true)));
     };
     const leave = () => { hideTip(); dot.style.left = '100%'; dot.style.top = `${y(sum)}%`; };
-    const box = h('div', { class: 'curve', role: 'img', 'aria-label': `Gains cumulés sur ${list.length} paris : ${euro(sum, true)}`, onpointermove: point, onpointerdown: point, onpointerleave: leave, onpointercancel: leave },
+    const box = h('div', { class: 'curve', 'data-solid': true, role: 'img', 'aria-label': `Gains cumulés sur ${list.length} paris : ${euro(sum, true)}`, onpointermove: point, onpointerdown: point, onpointerleave: leave, onpointercancel: leave },
       s('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, s('line', { class: 'c-zero', x1: 0, x2: 100, y1: y(0), y2: y(0) }), s('polyline', { class: 'c-line', points: pts.map((p, i) => `${x(i)},${y(p.v)}`).join(' ') })), dot);
     return h('div', { class: 'curve-box' }, h('div', { class: 'c-axis num', 'aria-hidden': 'true' }, [0, top, low].filter((v, i) => !i || Math.abs(v) > size * 0.16).map((v) => h('span', { style: `top:${y(v)}%` }, `${Math.round(v)} €`.replace('-', '−')))), box);
   }
@@ -293,8 +344,8 @@ const PARIS = (() => {
 
   let shown = 12;
   function view() {
-    queueMicrotask(refresh);
-    const all = bets(), open = all.filter((b) => !DONE.includes(status(b))), done = all.filter((b) => DONE.includes(status(b))).sort((a, b) => endOf(b) - endOf(a) || b.at - a.at);
+    queueMicrotask(() => { if (refresh()) render(); });
+    const hot = running(), all = bets(), open = all.filter((b) => !DONE.includes(status(b)) && !hot.some((x) => x.id === b.id)), done = all.filter((b) => DONE.includes(status(b))).sort((a, b) => endOf(b) - endOf(a) || b.at - a.at);
     const head = h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, 'Mes paris'), all.length > 0 && h('button', { type: 'button', class: 'link', 'data-k': 'manual', onclick: openManual }, 'Autre pari'));
     const app = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     const foot = h('div', { class: 'stack tight' },
@@ -305,10 +356,10 @@ const PARIS = (() => {
       return h('div', { class: 'page' }, h('div', null, head, h('div', { class: 'card empty' }, h('span', { class: 'glyph big-glyph' }, icon('ticket')), h('b', null, 'Suis tes vrais résultats'), 'Touche + à côté d\'un pari, entre la cote et ta mise. Après le match, le site le valide tout seul et calcule tes gains.',
         h('button', { type: 'button', class: 'primary', onclick: () => goTab('nba') }, 'Voir les paris du jour'), h('button', { type: 'button', class: 'link', onclick: openManual }, 'Écrire un pari moi-même'))), foot);
     }
-    const block = (title, list, more) => list.length > 0 && h('section', null, h('h2', null, title), h('div', { class: 'bets' }, list.map(betCard)), more);
-    return h('div', { class: 'page wide' }, h('div', null, head, summary(all)),
-      block('En cours', open),
-      block('Terminés', done.slice(0, shown), done.length > shown && h('button', { type: 'button', class: 'more', onclick: () => { shown = 999; render(); } }, `Afficher les ${done.length} paris`)), foot);
+    return h('div', { class: 'page wide' }, h('div', null, head, !hot.length && summary(all)),
+      group('En direct', hot), hot.length > 0 && summary(all),
+      group('En cours', open),
+      group('Terminés', done.slice(0, shown), done.length > shown && h('button', { type: 'button', class: 'more', onclick: () => { shown = 999; render(); } }, `Afficher les ${done.length} paris`)), foot);
   }
 
   /* ---------- Sauvegarde ---------- */
@@ -358,8 +409,21 @@ const PARIS = (() => {
     if (o === undefined && SPORTS[S.sport].offer) return h('div', { class: 'offer ghost' });
     if (!o) return null;
     const { leg } = o;
+    if (o.started) {
+      const f = follow(leg), st = SPORTS[S.sport].stats[S.bet.stat];
+      if ((!f.live && !f.done) || (f.done && (f.v == null || S.recent.some((g) => g.id === leg.gid)))) return null; // déjà dans la liste des matchs
+      const score = f.v == null ? 'Pas encore entré en jeu' : st.fixed ? totals(f.line) : units(st, f.v);
+      if (f.done) return h('div', { class: 'offer' }, mark(f.ok ? 'true' : 'false', st.fixed ? (f.ok ? '✓' : '✗') : String(f.v)), h('span', { class: 'txt' }, h('small', null, `Terminé ${o.text}`), h('b', null, `${score}, ${f.ok ? 'ça passe' : 'raté'}`)));
+      return h('div', { class: 'offer o-live' }, h('span', { class: 'txt' }, h('span', { class: 'line' }, h('small', { class: 'onair' }, `En direct ${o.text}`), f.p != null && h('b', { class: 'num b-now' }, percent(f.p))), h('b', null, score)), run(leg, f));
+    }
     return h('div', { class: 'offer' }, h('span', { class: 'txt' }, h('small', null, o.text), h('b', null, o.gone ? 'Annoncé absent' : leg.p == null ? 'Pas d\'estimation pour ce pari' : `${percent(leg.p)} de chance, cote juste ${cote(leg.p)}`)), !o.gone && addButton(leg));
   }
 
-  return { has, toggle, row, paintBar, view, refresh, offer };
+  // Une carte des Suivis pendant le match : l'avancée du seuil suivi.
+  const progress = (f, gid) => {
+    const leg = { t: 'p', s: f.s, id: f.id, gid, k: f.stat, n: f.n, dir: f.dir }, x = follow(leg);
+    return x.live ? h('span', { class: 'f-live' }, mark(x.ok === true ? 'true' : x.ok === false ? 'false' : '', fixed(leg) ? (x.ok ? '✓' : '…') : String(x.v ?? '–')), run(leg, x)) : null;
+  };
+
+  return { has, toggle, row, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
 })();

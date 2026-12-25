@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -37,7 +37,7 @@
   <header class="bar">
     <div class="wrap bar-in">
       <button id="back" class="back" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span></span></button>
-      <a class="brand" href="#s=suivis" id="home" aria-label="CoteCote, accueil"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>CoteCote</a>
+      <a class="brand" href="#s=suivis" id="home" aria-label="CoteCote, accueil"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span>CoteCote</span></a>
       <div id="title" class="bar-title" aria-hidden="true"></div>
       <nav class="topnav" aria-label="Sections">
         <button type="button" data-tab="suivis">Suivis</button>
@@ -74,16 +74,16 @@
   </dialog>
 
   <dialog id="sheet" aria-labelledby="sheet-title">
-    <div class="sheet-top" id="grab"><i class="grabber"></i><h2 id="sheet-title"></h2><button type="button" class="link strong" id="sheet-ok">OK</button></div>
+    <div class="sheet-top" id="grab"><i class="grabber"></i><button type="button" class="round" id="sheet-back" aria-label="Retour" hidden><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="sheet-title"></h2><button type="button" class="round" id="sheet-ok" aria-label="Fermer"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div class="sheet-body" id="sheet-body"></div>
     <div id="sheet-ticket" hidden></div>
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
   <div id="tip" role="status" hidden></div>
-  <script src="nba.js"></script>
-  <script src="tennis.js"></script>
-  <script src="paris.js"></script>
-  <script src="app.js"></script>
+  <script src="nba.js?v=5"></script>
+  <script src="tennis.js?v=5"></script>
+  <script src="paris.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

@@ -262,7 +262,7 @@ async function loadForms() {
 function build(el, props, kids) {
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    if (k.startsWith('on')) { el[k] = v; (el.does ||= []).push(k); }
     else if (k === 'value') el.value = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
@@ -285,23 +285,50 @@ function avatar(p) {
 }
 const update = (fn) => () => { fn(); render(); };
 const chevron = () => icon('next', 'go');
-const seg = (label, options, value, onpick, cls = '') => h('div', { class: `seg ${cls}`, role: 'group', 'aria-label': label },
-  options.map(([v, t]) => h('button', { type: 'button', 'data-k': `${label}-${v}`, 'aria-pressed': String(v === value), onclick: () => onpick(v) }, t)));
+const seg = (label, options, value, onpick, cls = '') => h('div', { class: `seg ${cls}`, role: 'group', 'aria-label': label, 'data-k': `seg-${label}`, style: `--n:${options.length};--i:${options.findIndex(([v]) => v === value)}` },
+  h('i', { class: 'thumb' }), options.map(([v, t]) => h('button', { type: 'button', 'data-k': `${label}-${v}`, 'aria-pressed': String(v === value), onclick: () => onpick(v) }, t)));
 const track = (rate) => h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { style: `width:${rate}%` }));
 
-// Remplace le contenu en gardant le focus et le défilement des rangées.
-function swap(root, nodes) {
-  const focus = root.contains(document.activeElement) ? document.activeElement.dataset.k : null;
-  const scrolls = new Map([...root.querySelectorAll('.scrollx')].map((el, i) => [el.dataset.rail || i, el.scrollLeft]));
-  root.replaceChildren(...nodes);
-  root.querySelectorAll('.scrollx').forEach((el, i) => {
-    el.scrollLeft = scrolls.get(el.dataset.rail || i) || 0;
-    const on = el.querySelector('[aria-pressed="true"]');
-    if (!on) return;
-    const a = on.getBoundingClientRect(), b = el.getBoundingClientRect();
-    if (a.left < b.left || a.right > b.right) el.scrollLeft += a.left - b.left - 40;
+// Met l'écran à jour sans le reconstruire : seul ce qui change est touché. Les photos ne clignotent pas,
+// le défilement et le focus restent en place, et les réglages glissent au lieu de sauter.
+// data-solid : bloc remplacé en entier, parce que son code garde une référence vers ses propres éléments.
+const sign = (n) => (n.nodeType === 3 ? '#' : `${n.nodeName}|${n.dataset?.k || n.dataset?.rail || ''}|${(n.getAttribute('class') || '').split(' ')[0]}|${n.id}`);
+function morph(a, b) {
+  if (a.nodeType === 3) { if (a.data !== b.data) a.data = b.data; return; }
+  for (const { name } of [...a.attributes]) if (name !== 'open' && !b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  for (const k of new Set([...(a.does || []), ...(b.does || [])])) a[k] = b[k];
+  a.does = b.does;
+  merge(a, [...b.childNodes]);
+  if (/^(INPUT|SELECT)$/.test(a.nodeName) && a.value !== b.value && !(a.type === 'text' && a === document.activeElement)) a.value = b.value;
+}
+function merge(root, nodes) {
+  const old = [...root.childNodes], keys = old.map(sign);
+  const pairs = nodes.map((n) => {
+    const i = keys.indexOf(sign(n));
+    if (i < 0) return null;
+    keys[i] = null;
+    return old[i];
   });
-  if (focus) root.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  old.forEach((o, i) => { if (keys[i] !== null) o.remove(); });
+  let at = root.firstChild;
+  nodes.forEach((n, i) => {
+    const o = pairs[i];
+    if (!o) { root.insertBefore(n, at); return; }
+    if (o === at) at = o.nextSibling; else root.insertBefore(o, at);
+    if (n.dataset?.solid !== undefined) o.replaceWith(n); else morph(o, n);
+  });
+}
+function swap(root, nodes) {
+  merge(root, nodes.filter((n) => n != null && n !== false));
+  // Le choix en cours d'une rangée reste visible, sans gêner celui qui la fait défiler.
+  root.querySelectorAll('.scrollx').forEach((el) => {
+    const on = el.querySelector('[aria-pressed="true"]');
+    if (!on || el.shown === on.dataset.k) return;
+    const a = on.getBoundingClientRect(), b = el.getBoundingClientRect(), first = el.shown === undefined;
+    el.shown = on.dataset.k;
+    if (a.left < b.left || a.right > b.right) el.scrollBy({ left: a.left - b.left - 40, behavior: first || calm.matches ? 'instant' : 'smooth' });
+  });
 }
 
 const wide = matchMedia('(min-width: 700px)');
@@ -348,11 +375,13 @@ function live(key, ttl, load) {
   return box;
 }
 function redraw() {
+  PARIS.refresh();
   if (!S.player) { render(); return; }
   const next = S.player.name && nextView();
-  main.querySelector('.hero .slot')?.replaceChildren(...(next ? [next] : []));
+  const slot = main.querySelector('.hero .slot'), deals = main.querySelector('.offer-slot');
+  if (slot) swap(slot, [next]);
   const deal = S.player.name && PARIS.offer();
-  main.querySelector('.offer-slot')?.replaceChildren(...(deal ? [deal] : []));
+  if (deals) swap(deals, [deal]);
   paintSheet();
   PARIS.paintBar();
 }
@@ -396,13 +425,17 @@ function render() {
   const p = S.player;
   const name = p?.name || p?.hint?.name || '';
   document.querySelectorAll('[data-tab]').forEach((b) => { if (b.dataset.tab === S.root) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelector('.tabs').style.setProperty('--i', Object.keys(TABS).indexOf(S.root));
   document.body.classList.toggle('playing', Boolean(p));
+  document.body.classList.toggle('hot', PARIS.hot() > 0);
   $('back').hidden = !p;
   $('back').lastElementChild.textContent = TABS[S.root];
   document.title = name ? `${name} | CoteCote` : 'CoteCote';
   const credits = !p && !SPORTS[S.root] ? [] : sport().footer;
   $('foot').replaceChildren(...credits.map((x) => (Array.isArray(x) ? h('a', { href: x[1], target: '_blank', rel: 'noopener' }, x[0]) : x)));
-  swap(main, [p ? playerView() : S.root === 'suivis' ? followsView() : S.root === 'paris' ? PARIS.view() : homeView()]);
+  const page = p ? playerView() : S.root === 'suivis' ? followsView() : S.root === 'paris' ? PARIS.view() : homeView();
+  page.dataset.k = p ? `${S.sport}-${p.id}` : S.root; // un autre écran repart de zéro, le même se met à jour
+  swap(main, [page]);
   setTitle();
   setSky();
   if (main.querySelector('.scroll')) drawChart(visible());
@@ -412,7 +445,7 @@ function render() {
 }
 function setTitle() {
   const p = S.player, list = p?.name ? visible() : [];
-  $('title').replaceChildren(h('span', null, p?.name || p?.hint?.name || ''), ...(list.length ? [h('small', null, `${list.filter(passes).length}/${list.length} · ${betName()}`)] : []));
+  $('title').replaceChildren(h('span', null, p ? p.name || p.hint?.name || '' : $('main').querySelector('h1')?.textContent || ''), ...(list.length ? [h('small', null, `${list.filter(passes).length}/${list.length} · ${betName()}`)] : []));
 }
 // Le haut de l'écran prend la couleur du joueur, sur téléphone.
 function setSky() {
@@ -427,13 +460,14 @@ const tail = (name) => name.split(' ').slice(1).join(' ') || name;
 function homeView() {
   const recents = recentsOf(S.sport);
   const up = sport().update;
+  const parts = [].concat(sport().home());
+  parts.splice(sport().recentsAt || 0, 0, recents.length > 0 && h('section', { 'data-k': 'recents' }, h('h2', null, 'Vus récemment'), h('div', { class: 'scrollx heads', 'data-rail': 'recents' },
+    recents.map((p) => h('button', { type: 'button', class: 'head', 'data-k': `head-${p.id}`, 'aria-label': p.name, onclick: () => visit(p.s, p) }, avatar(p), h('span', null, tail(p.name)))))));
   return h('div', { class: 'page wide' },
     h('div', null,
       h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
       h('button', { type: 'button', class: 'field', onclick: openFinder }, icon('find'), sport().placeholder)),
-    recents.length > 0 && h('section', null, h('h2', null, 'Vus récemment'), h('div', { class: 'scrollx heads', 'data-rail': 'recents' },
-      recents.map((p) => h('button', { type: 'button', class: 'head', 'aria-label': p.name, onclick: () => visit(p.s, p) }, avatar(p), h('span', null, tail(p.name)))))),
-    sport().home(),
+    parts,
     up && h('section', null, h('h2', null, 'Données'),
       h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => { up.open(); openSheet(up.title, up.view); } }, h('span', { class: 'glyph' }, icon('sync')),
         h('span', { class: 'txt' }, h('b', null, 'Mettre à jour les résultats'), up.status()), chevron()))));
@@ -455,6 +489,7 @@ function followsView() {
   return h('div', { class: 'page wide' },
     h('div', null, head(h('button', { type: 'button', class: 'link', 'data-k': 'edit', onclick: update(() => { S.editing = !S.editing; }) }, S.editing ? 'OK' : 'Modifier')),
       !soon.length && block('', rest)),
+    PARIS.now(),
     soon.length > 0 && block('Jouent aujourd\'hui', soon),
     soon.length > 0 && block('Les autres', rest),
     h('p', { class: 'note' }, 'Les 10 derniers matchs, le plus récent à droite.'));
@@ -481,13 +516,15 @@ function followCard(f, tonight) {
     value = `${ten.filter(pass).length}/${ten.length}`;
     middle = ten.length ? beads(ten, pass, st) : h('span', { class: 'note' }, 'Aucun match avec cette stat');
   }
+  const step = tonight?.onair && SPORTS[f.s].watch(tonight.gid, 45e3) && PARIS.progress(f, tonight.gid);
   return h('div', { class: 'follow' },
     S.editing && h('button', { type: 'button', class: 'remove', 'aria-label': `Ne plus suivre ${f.name}, ${betName(f, f.s)}`, onclick: () => unfollow(f) }, icon('minus')),
     h('button', { type: 'button', class: 'card', onclick: () => { if (form === 'erreur') forms.delete(followKey(f)); visit(f.s, f, f); } },
       h('span', { class: 'f-top' }, avatar(f), h('span', { class: 'txt' }, h('b', null, f.name), h('small', null, betName(f, f.s))), h('span', { class: 'val' }, value)),
+      step,
       middle,
       (run || tonight) && h('span', { class: 'f-foot' }, run && h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run)}`),
-        tonight && h('span', { class: tonight.onair ? 'onair' : null }, tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`))));
+        tonight && h('span', { class: tonight.onair && !step ? 'onair' : null }, step ? tonight.text : tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`))));
 }
 
 function errorView(e = S.error, retry = () => openPlayer(S.player.id, null, S.period, S.player.hint || S.player)) {
@@ -522,7 +559,7 @@ function nextView() {
   const here = lastN() > 0 || S.games.some((g) => g.opp === nx.opp);
   const on = S.filters.opp === nx.opp;
   return h(here ? 'button' : 'div', { type: here ? 'button' : null, class: 'next', 'data-k': 'next', 'aria-pressed': here ? String(on) : null, onclick: () => { if (here) { S.filters = { ...S.filters, opp: on ? 'all' : nx.opp }; render(); } } },
-    sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair' : null }, nx.onair ? 'En direct' : `${dayWord(date)} ${hour(date)}`)),
+    sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair num' : null }, nx.onair ? nx.score || 'En direct' : `${dayWord(date)} ${hour(date)}`)),
     met.length > 0 && h('span', { class: 'n-met' }, h('b', { class: 'num' }, `${met.filter(passes).length}/${met.length}`), h('small', null, 'contre eux')));
 }
 
@@ -727,7 +764,7 @@ function chartView(list) {
   const none = missing();
   return h('section', { class: 'card chart' },
     h('div', { class: 'line' }, h('h2', null, stat().title || stat().chip), legendView(list)),
-    h('div', { class: 'plot' }, s('svg', { class: 'yaxis', 'aria-hidden': 'true' }), h('div', { class: 'scroll' }), !stat().fixed && knobView()),
+    h('div', { class: 'plot', 'data-solid': true }, s('svg', { class: 'yaxis', 'aria-hidden': 'true' }), h('div', { class: 'scroll' }), !stat().fixed && knobView()),
     !stat().fixed && h('p', { class: 'note' }, 'Tire l\'étiquette bleue pour changer le seuil, touche une pastille pour voir le match.'),
     none > 0 && h('p', { class: 'note' }, `${none} match${none > 1 ? 's' : ''} sans cette stat, non compté${none > 1 ? 's' : ''}.`));
 }
@@ -893,7 +930,7 @@ function matchesView(list) {
   // Sur téléphone, toucher un match déplie toutes ses stats.
   const asItem = (g) => {
     const [title, sub] = row(g);
-    return h('details', { class: 'match' },
+    return h('details', { class: 'match', 'data-k': `m-${Number(g.date)}-${g.opp}` },
       h('summary', { class: 'item' }, badge(g), h('span', { class: 'txt' }, h('b', null, title), h('small', null, sub)), mark(g)),
       h('dl', null, columns.filter(([, , left]) => left !== true).map(([t, fn]) => h('div', null, h('dt', null, t), h('dd', null, String(fn(g)))))));
   };
@@ -940,21 +977,37 @@ function openSheet(title, view, { tall = false, kind = '', keep = false } = {}) 
   sheet.classList.toggle('tall', tall);
   sheet.dataset.kind = kind;
   $('sheet-title').textContent = title;
-  $('sheet-ok').textContent = sheetBack ? 'Retour' : 'OK';
-  $('sheet-body').replaceChildren(...view());
+  $('sheet-back').hidden = !sheetBack;
+  $('sheet-body').replaceChildren();
+  sheet.classList.remove('scrolled');
+  swap($('sheet-body'), view());
   sheet.style.transform = '';
+  leaving?.cancel();
   if (!sheet.open) sheet.showModal();
   $('sheet-body').scrollTop = 0;
 }
-function closeDialogs() { [sheet, finder].forEach((d) => d.open && d.close()); }
-sheet.addEventListener('close', () => { if (!sheet.open) { sheetView = null; sheetBack = null; } });
+function closeDialogs() { leaving?.cancel(); [sheet, finder].forEach((d) => d.open && d.close()); }
+// Fermeture par l'utilisateur : la feuille redescend au lieu de disparaître d'un coup.
+let leaving = null;
+function dismiss() {
+  if (leaving || !sheet.open) return;
+  if (calm.matches || document.hidden) { sheet.close(); return; }
+  const now = getComputedStyle(sheet).transform, timing = { duration: 240, easing: 'cubic-bezier(.4, 0, .7, .2)', fill: 'forwards' };
+  const moves = [sheet.animate(wide.matches ? { opacity: [1, 0] } : { transform: [now === 'none' ? 'translateY(0)' : now, 'translateY(100%)'] }, timing)];
+  try { moves.push(sheet.animate({ opacity: [1, 0] }, { ...timing, pseudoElement: '::backdrop' })); } catch { /* fond non animé sur ce navigateur */ }
+  const timer = setTimeout(() => { leaving?.cancel(); sheet.close(); }, 235);
+  leaving = { cancel() { clearTimeout(timer); moves.forEach((m) => m.cancel()); leaving = null; } };
+}
+sheet.addEventListener('close', () => { if (!sheet.open) { sheetView = null; sheetBack = null; sheet.style.transform = ''; } });
 [sheet, finder].forEach((d) => d.addEventListener('click', (e) => {
   if (e.target !== d) return; // clic sur le fond
   const r = d.getBoundingClientRect();
-  if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close();
+  if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) { if (d === sheet) dismiss(); else d.close(); }
 }));
-$('sheet-ok').addEventListener('click', () => {
-  if (!sheetBack) { closeDialogs(); return; }
+$('sheet-body').addEventListener('scroll', (e) => sheet.classList.toggle('scrolled', e.target.scrollTop > 110), { passive: true });
+$('sheet-ok').addEventListener('click', dismiss);
+sheet.addEventListener('cancel', (e) => { e.preventDefault(); dismiss(); }); // touche Échap
+$('sheet-back').addEventListener('click', () => {
   const { title, view, tall, kind, top } = sheetBack;
   openSheet(title, view, { tall, kind });
   $('sheet-body').scrollTop = top;
@@ -962,14 +1015,20 @@ $('sheet-ok').addEventListener('click', () => {
 // Sur iPhone, toucher un bouton ne quitte pas le champ en cours de saisie : on le fait ici.
 sheet.addEventListener('click', (e) => { const el = document.activeElement; if (e.target.closest('button') && el?.matches('input[type="text"]')) el.blur(); }, true);
 // Glisser vers le bas pour fermer.
-let from = null;
-grab.addEventListener('pointerdown', (e) => { if (!wide.matches && !e.target.closest('button')) { from = e.clientY; grab.setPointerCapture(e.pointerId); } });
-grab.addEventListener('pointermove', (e) => { if (from != null) sheet.style.transform = `translateY(${Math.max(0, e.clientY - from)}px)`; });
+let from = null, last = null, speed = 0;
+grab.addEventListener('pointerdown', (e) => { if (!wide.matches && !e.target.closest('button')) { from = e.clientY; last = { y: from, t: e.timeStamp }; speed = 0; grab.setPointerCapture(e.pointerId); } });
+grab.addEventListener('pointermove', (e) => {
+  if (from == null) return;
+  if (e.timeStamp > last.t) { speed = (e.clientY - last.y) / (e.timeStamp - last.t); last = { y: e.clientY, t: e.timeStamp }; }
+  sheet.style.transform = `translateY(${Math.max(0, e.clientY - from)}px)`;
+});
 ['pointerup', 'pointercancel'].forEach((t) => grab.addEventListener(t, (e) => {
   if (from == null) return;
-  if (t === 'pointerup' && e.clientY - from > 90) sheet.close();
+  const gone = e.clientY - from, now = sheet.style.transform;
   from = null;
+  if (t === 'pointerup' && (gone > 110 || (gone > 20 && speed > 0.5))) { dismiss(); return; } // tirée assez bas, ou d'un geste vif
   sheet.style.transform = '';
+  if (now && !calm.matches) sheet.animate({ transform: [now, 'translateY(0)'] }, { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' });
 }));
 
 /* ---------- Recherche, dans les deux sports à la fois ---------- */
@@ -1102,11 +1161,11 @@ addEventListener('popstate', (e) => { if (e.hasUAVisualTransition) fromHash(); e
 darkMode.addEventListener('change', render);
 // Scores en direct tant que l'écran est ouvert.
 const tick = () => {
-  if (document.hidden) return;
-  PARIS.refresh();
-  if (S.root !== 'tennis' && !finder.open) SPORTS.nba.tick();
+  if (document.hidden || finder.open) return;
+  if (S.root !== 'tennis') SPORTS.nba.tick();
+  redraw();
 };
-setInterval(tick, 45e3);
+setInterval(tick, 26e3);
 document.addEventListener('visibilitychange', tick); // au retour dans l'appli
 wide.addEventListener('change', render);
 let width = innerWidth;
@@ -1114,5 +1173,6 @@ addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidt
 addEventListener('scroll', () => { hideTip(); document.body.classList.toggle('scrolled', scrollY > (S.player ? 150 : 72)); }, { passive: true });
 fromHash();
 PARIS.refresh();
+requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('ready'))); // pas d'animation au tout premier affichage
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* le site marche aussi sans mode hors ligne */ });

@@ -146,6 +146,15 @@ const teamInk = (team) => {
   return luminance(team.color) > 0.3 && ok(team.alternateColor) && luminance(team.alternateColor) < 0.3 ? team.alternateColor : team.color;
 };
 
+// Où en est le match : texte court, et temps joué en secondes.
+const clockNote = ({ type, period, displayClock }) => ({ STATUS_HALFTIME: 'Mi-temps', STATUS_END_PERIOD: `Fin QT${period}`, STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé', STATUS_SUSPENDED: 'Interrompu' }[type.name]
+  || (type.state === 'in' ? `${period > 4 ? 'Prol.' : `QT${period}`} ${displayClock || ''}`.trim() : ''));
+function played({ period, displayClock }) {
+  if (!period) return 0;
+  const [m, s] = /:/.test(displayClock || '') ? displayClock.split(':') : [0, displayClock || 0];
+  return (period <= 4 ? period * 720 : 2880 + (period - 4) * 300) - (Number(m) * 60 + Number(s));
+}
+
 async function loadDay() {
   const data = await getJSON(`${SITE}/scoreboard`);
   return (data.events || []).map((e) => {
@@ -153,16 +162,19 @@ async function loadDay() {
       const c = e.competitions[0].competitors.find((x) => x.homeAway === where);
       return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.shortDisplayName || c.team.displayName, color: teamInk(c.team), score: Number(c.score) || 0, record: c.records?.[0]?.summary || '' };
     };
-    const { type, period, displayClock } = e.status;
     const odds = e.competitions[0].odds?.find((o) => o?.overUnder);
-    const late = { STATUS_HALFTIME: 'Mi-temps', STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé' }[type.name];
     return {
-      id: e.id, date: new Date(e.date), state: type.state, home: side('home'), away: side('away'), line: odds?.overUnder || null, spread: odds?.spread || 0,
-      note: late || (type.state === 'in' ? `${period > 4 ? 'Prol.' : `QT${period}`} ${displayClock}` : type.state === 'post' ? 'Terminé' : ''),
+      id: e.id, date: new Date(e.date), state: e.status.type.state, home: side('home'), away: side('away'), line: odds?.overUnder || null, spread: odds?.spread || 0,
+      note: clockNote(e.status) || (e.status.type.state === 'post' ? 'Terminé' : ''),
     };
   });
 }
-const day = () => live('nba-jour', 45e3, loadDay);
+// Scores relus toutes les 25 s quand un match se joue ou va commencer, toutes les 5 min sinon.
+const day = () => {
+  const old = stock.get('nba-jour')?.value;
+  const hot = !old || old.some((g) => g.state === 'in' || (g.state === 'pre' && !g.note && g.date - Date.now() < 3e5));
+  return live('nba-jour', hot ? 25e3 : 3e5, loadDay);
+};
 
 const TOPS = { pts: ['offensive', 'avgPoints'], reb: ['general', 'avgRebounds'], ast: ['offensive', 'avgAssists'], tpm: ['offensive', 'avgThreePointFieldGoalsMade'], stl: ['defensive', 'avgSteals'], blk: ['defensive', 'avgBlocks'] };
 async function loadTops(k) {
@@ -189,7 +201,7 @@ async function loadTeam(team) {
   })).sort((a, b) => (b.mean?.pts ?? -1) - (a.mean?.pts ?? -1));
 }
 
-const logoImg = (abbr, dark) => h('img', { alt: '', src: teamLogo(abbr, dark), onload: (e) => e.target.parentElement?.classList.add('has'), onerror: (e) => e.target.remove() });
+const logoImg = (abbr, dark) => h('img', { alt: '', src: teamLogo(abbr, dark), onerror: (e) => e.target.remove() });
 const teamBadge = (abbr, dark = darkMode.matches) => h('span', { class: 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, dark));
 
 function gameCard(g) {
@@ -198,7 +210,7 @@ function gameCard(g) {
     : [g.state !== 'pre' && h('b', { class: 'num' }, `${g.away.score} - ${g.home.score}`), h('small', { class: g.state === 'in' ? 'onair' : null }, g.note)];
   return h('button', { type: 'button', class: 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
     'aria-label': `${g.away.name} chez ${g.home.name}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}` : `${g.away.score} à ${g.home.score}, ${g.note}`}`, onclick: () => openGame(g) },
-  side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home), h('span', { class: 'g-more' }, 'Voir l\'analyse', chevron()));
+  side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home), h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
 }
 
 /* ---------- Analyse d'un match ---------- */
@@ -248,7 +260,8 @@ async function loadMatch(g) {
     .map((p) => ({ ...p, ids: new Set(p.games.map((x) => x.id)), avg: Object.fromEntries(['pts', 'reb', 'ast'].map((k) => [k, total(p.games.map((x) => x[k])) / p.games.length])) }));
   return { league, players };
 }
-const match = (g) => live(`nba-match-${g.id}`, 12e5, () => loadMatch(g));
+// Une fois le match commencé, l'analyse d'avant-match ne change plus : on ne la recharge pas.
+const match = (g) => live(`nba-match-${g.id}`, g.state === 'pre' ? 12e5 : 432e5, () => loadMatch(g));
 
 /* Chance de dépasser un seuil. Réglages choisis en rejouant les 453 premiers matchs de 2026-27 :
    - moyenne pondérée, un match compte moitié moins tous les 10 matchs ;
@@ -334,6 +347,13 @@ function picksOf(g, m) {
       return best && best.c <= CEILING[level] ? [{ level, ...legOf(g, p, k, best.n, 'over', best.c), hits: p.games.filter((x) => STATS[k].get(x) >= best.n).length, played: p.games.length, out: p.out, foe: foes[p.side] }] : [];
     });
   }));
+}
+// Même match, mêmes absents : inutile de tout recalculer à chaque affichage.
+const ready = new Map();
+function picksNow(g, box) {
+  const look = `${box.at}|${[...flips].join()}`;
+  if (ready.get(g.id)?.look !== look) ready.set(g.id, { look, list: picksOf(g, box.value) });
+  return ready.get(g.id).list;
 }
 // Le meilleur pari de chaque joueur, du plus probable au moins probable.
 function rankPicks(list) {
@@ -476,21 +496,96 @@ function analysis(g, open) {
 // Depuis une feuille, on ouvre le joueur ; en revenant, on retrouve la feuille là où on l'avait laissée.
 const opener = (again) => (p, stat, n) => { S.again = ((top) => () => again(top))($('sheet-body').scrollTop); visit('nba', p, { stat, n, dir: 'over' }, String(CURRENT)); };
 
+/* ---------- Écran d'un match : tableau d'affichage, direct, équipes, analyse ---------- */
+const began = (g) => g.state !== 'pre';
+const signed = (v) => v.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+
+function board(g, r, lost) {
+  const on = began(g), now = { ...g, ...(r ? { note: r.note || (r.state === 'post' ? 'Terminé' : g.note), state: r.state } : {}) };
+  const score = (where) => (r ? r[where] : g[where].score);
+  const lead = Math.sign(score('away') - score('home'));
+  const team = (t, where) => h('div', { class: 'bd-team' }, teamBadge(t.abbr, true), h('b', null, t.name), h('small', { class: 'num' }, t.record));
+  const points = (where, way) => h('b', { class: `bd-num num ${now.state === 'post' && lead === -way ? 'dim' : ''}` }, String(score(where)));
+  const favorite = g.spread < 0 ? g.home : g.away;
+  const win = r?.win != null && now.state === 'in' ? Math.round((1 - r.win) * 100) : null;
+  return h('header', { class: 'board', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}` },
+    h('p', { class: `bd-state ${now.state === 'in' ? 'onair' : ''}` }, on || g.note ? now.note : dayWord(g.date)),
+    h('div', { class: 'bd-main' }, team(g.away, 'away'),
+      h('div', { class: 'bd-mid' }, on ? [points('away', 1), h('i', null, '–'), points('home', -1)] : h('b', { class: 'bd-num num' }, hour(g.date))),
+      team(g.home, 'home')),
+    win != null && h('div', { class: 'bd-win', role: 'img', 'aria-label': `Chance de gagner selon ESPN : ${g.away.name} ${win} %, ${g.home.name} ${100 - win} %` },
+      h('b', { class: 'num' }, `${win} %`), h('span', { class: 'bd-bar' }, h('i', { style: `width:${win}%` })), h('b', { class: 'num' }, `${100 - win} %`), h('small', null, 'Chance de gagner, selon ESPN')),
+    lost && h('p', { class: 'bd-line' }, 'Connexion perdue, le score a peut-être bougé.'),
+    !on && g.line && h('p', { class: 'bd-line' }, `${g.spread ? `${favorite.name} favori${several(favorite) ? 's' : ''} de ${signed(Math.abs(g.spread))} · ` : ''}${signed(g.line)} points attendus`));
+}
+
+// Direct ou résultat : mes paris sur ce match, meilleurs joueurs, quart-temps, comparaison des équipes.
+const DUELS = [['pts', 'Points'], ['reb', 'Rebonds'], ['ast', 'Passes']];
+const TEAMS = [['fgp', 'Tirs réussis', '%'], ['tpp', '3 points réussis', '%'], ['reb', 'Rebonds', ''], ['ast', 'Passes', ''], ['to', 'Balles perdues', ''], ['paint', 'Points dans la raquette', '']];
+const roster = (r, side) => Object.entries(r.players).filter(([, p]) => p.side === side).map(([id, p]) => ({ id, ...p }));
+const boxPerson = (g, p) => ({ id: p.id, name: p.name, color: g[p.side].color, photo: face(p.id), team: g[p.side].name });
+function liveTab(g, r, open) {
+  const go = (p, k) => open(boxPerson(g, p), k, Math.max(1, STATS[k].get(p)));
+  const best = (side, k) => roster(r, side).filter((p) => p[k] > 0).sort((a, b) => b[k] - a[k] || b.min - a.min)[0];
+  const duels = DUELS.map(([k, t]) => [k, t, best('away', k), best('home', k)]).filter(([, , a, b]) => a || b);
+  const lines = Math.max(4, r.lines.away.length, r.lines.home.length);
+  const cells = (side) => [h('b', null, g[side].abbr), ...Array.from({ length: lines }, (_, i) => h('span', null, r.lines[side][i] ?? '–')), h('b', null, String(r[side]))];
+  return [
+    duels.length > 0 && h('section', { class: 'card stack' }, h('h2', null, r.state === 'post' ? 'Les meilleurs' : 'Les meilleurs pour l\'instant'),
+      h('div', { class: 'tops' }, duels.map(([k, t, a, b]) => {
+        const one = (p, cls) => !p ? h('i') : h('button', { type: 'button', class: `top ${cls}`, 'aria-label': `${p.name}, ${p[k]} ${t.toLowerCase()}`, onclick: () => go(p, k) }, avatar(boxPerson(g, p)), h('b', { class: 'num' }, String(p[k])), h('small', null, tail(p.name)));
+        return h('div', null, one(a, 't-a'), h('span', null, t), one(b, 't-b'));
+      }))),
+    tipsCard(g, open),
+    h('section', { class: 'card stack' }, h('h2', null, 'Score par quart-temps'),
+      h('div', { class: 'quarters num', style: `--q:${lines}` }, h('span', null, ''), Array.from({ length: lines }, (_, i) => h('small', null, i < 4 ? String(i + 1) : `P${i > 4 ? i - 3 : ''}`)), h('small', null, 'Total'), cells('away'), cells('home'))),
+    r.teams.away.reb > 0 && h('section', { class: 'card stack' }, h('div', { class: 'line' }, teamBadge(g.away.abbr), h('h2', null, 'Équipes'), teamBadge(g.home.abbr)),
+      h('div', { class: 'versus' }, TEAMS.map(([k, t, unit]) => {
+        const [a, b] = [r.teams.away[k], r.teams.home[k]], sum = a + b || 1, better = k === 'to' ? b - a : a - b;
+        return h('div', null, h('b', { class: `num ${better >= 0 ? '' : 'low'}` }, `${a}${unit && ` ${unit}`}`), h('span', null, t), h('b', { class: `num ${better <= 0 ? '' : 'low'}` }, `${b}${unit && ` ${unit}`}`),
+          h('i', { class: 'v-bar', 'aria-hidden': 'true' }, h('i', { class: better >= 0 ? 'top-side' : null, style: `width:${(100 * a) / sum}%` }), h('i', { class: better <= 0 ? 'top-side' : null, style: `width:${(100 * b) / sum}%` })));
+      }))),
+  ];
+}
+// Les paris que le site proposait avant le match, et où ils en sont.
+function tipsCard(g, open) {
+  const box = match(g), seen = new Set();
+  if (!box.value) return box.error ? null : h('div', { class: 'ghost', style: 'height:320px' });
+  const list = picksNow(g, box).filter((l) => l.level === choice.level).sort((a, b) => b.p - a.p).filter((l) => !seen.has(l.id) && seen.add(l.id)).slice(0, 6);
+  const state = list.map(PARIS.follow), out = state.filter((f) => f.done && f.ok == null).length;
+  return h('section', { class: 'card stack', 'data-k': 'tips' }, h('div', { class: 'line' }, h('h2', null, 'Paris proposés par le site'), list.length > 0 && h('b', { class: 'num' }, `${state.filter((f) => f.ok).length}/${list.length - out}`)),
+    riskSeg(), list.length ? h('div', { class: 'b-detail' }, list.map((l) => PARIS.legLine(l, () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n), true))) : h('p', { class: 'empty' }, 'Rien n\'était assez probable à ce niveau.'));
+}
+function boxTab(g, r, side, open) {
+  const list = roster(r, side).sort((a, b) => b.pts - a.pts || b.min - a.min);
+  if (!list.length) return null;
+  return h('div', { class: 'list boxscore' }, h('div', { class: 'bx-head', 'aria-hidden': 'true' }, h('span', null, 'Joueur'), ['Pts', 'Reb', 'Pas', '3 pts'].map((t) => h('span', null, t))),
+    list.map((p) => h('button', { type: 'button', class: 'item', 'data-k': `bx-${p.id}`, 'aria-label': `${p.name}, ${p.pts} points, ${p.reb} rebonds, ${p.ast} passes, ${p.min} minutes`, onclick: () => open(boxPerson(g, p), 'pts', Math.max(5, Math.floor(p.pts / 5) * 5)) }, avatar(boxPerson(g, p)),
+      h('span', { class: 'txt' }, h('b', null, p.short || p.name), h('small', null, `${p.min} min${p.out ? ', sorti' : ''}`)), ['pts', 'reb', 'ast', 'tpm'].map((k) => h('span', { class: `bx num ${k === 'pts' ? 'main' : ''}` }, String(p[k]))))));
+}
+
 let shownTab = 'analyse';
-function openGame(g, back = null) {
-  shownTab = back?.tab || 'analyse';
+function openGame(from, back = null) {
+  const fresh = () => day().value?.find((x) => x.id === from.id) || from;
+  shownTab = back?.tab || (began(fresh()) ? 'match' : 'analyse');
   if (!back) Object.assign(choice, { total: 'both', shown: 0 });
-  const open = opener((top) => openGame(g, { tab: shownTab, top }));
-  openSheet(matchName(g), () => {
-    const tabs = seg('Voir', [['analyse', 'Analyse'], [g.away.id, g.away.name], [g.home.id, g.home.name]], shownTab, (v) => { shownTab = v; redraw(); $('sheet-body').scrollTop = 0; });
-    if (shownTab === 'analyse') return [tabs, ...analysis(g, open).flat()];
+  const open = opener((top) => openGame(from, { tab: shownTab, top }));
+  openSheet(matchName(from), () => {
+    const g = fresh(), box = began(g) ? watch(g.id) : {}, r = box.value?.state === 'pre' ? null : box.value; // le score arrive parfois avant les stats
+    $('sheet-title').textContent = r ? `${g.away.name} ${r.away} - ${r.home} ${g.home.name}` : matchName(g);
+    const tabs = seg('Voir', [...(began(g) ? [['match', 'Match']] : [['analyse', 'Analyse']]), [g.away.id, g.away.name], [g.home.id, g.home.name], ...(began(g) ? [['analyse', 'Analyse']] : [])], shownTab, (v) => { shownTab = v; redraw(); const body = $('sheet-body'); body.scrollTop = Math.min(body.scrollTop, 150); }, 'small');
+    const page = (...parts) => [board(g, r, Boolean(r && box.error)), tabs, ...parts.flat(2)];
+    if (shownTab === 'match') return page(PARIS.on(g.id), r ? liveTab(g, r, open) : box.value ? h('p', { class: 'empty' }, 'Le match commence, les stats arrivent.') : box.error ? h('p', { class: 'empty' }, 'Le direct n\'a pas pu être chargé, nouvel essai dans un instant.') : [180, 200, 260].map((px) => h('div', { class: 'ghost', style: `height:${px}px` })));
+    if (shownTab === 'analyse') return page(analysis(g, open));
     const team = [g.away, g.home].find((t) => t.id === shownTab);
-    const box = live(`nba-equipe-${team.id}`, 6e5, () => teamOf(team));
+    const score = r && boxTab(g, r, team === g.away ? 'away' : 'home', open);
+    if (score) return page(score);
+    const people = live(`nba-equipe-${team.id}`, 6e5, () => teamOf(team));
     const line = (p) => personRow({ ...p, s: 'nba' }, p.mean ? `${dec(p.mean.pts)} pts · ${dec(p.mean.reb)} reb · ${dec(p.mean.ast)} pas` : `${p.pos ? `${p.pos}, ` : ''}pas encore joué`,
       () => open(p, 'pts', Math.max(5, Math.floor((p.mean?.pts || 10) / 5) * 5)), p.out && h('span', { class: 'tag' }, p.out));
-    return [tabs, box.value ? h('div', { class: 'list' }, box.value.map(line))
-      : box.error ? h('p', { class: 'empty' }, 'L\'effectif n\'a pas pu être chargé, réessaie dans un instant.') : skeletonList(7)];
-  }, { tall: true });
+    return page(people.value ? h('div', { class: 'list' }, people.value.map(line))
+      : people.error ? h('p', { class: 'empty' }, 'L\'effectif n\'a pas pu être chargé, réessaie dans un instant.') : skeletonList(7));
+  }, { tall: true, kind: 'game' });
   if (back) $('sheet-body').scrollTop = back.top;
 }
 
@@ -511,7 +606,7 @@ function dayPicks() {
       failed += 1;
       return [];
     }
-    const list = picksOf(g, box.value);
+    const list = picksNow(g, box);
     if (!flips.size && box.at) { keepers[g.id] = { at: box.at, list: list.map(({ u, ...l }) => l) }; if (old?.at !== box.at) changed = true; }
     return list;
   });
@@ -527,7 +622,7 @@ function daySection() {
   if (!d.games.length) return null;
   const top = rankPicks(d.list).slice(0, 5);
   const go = (p, stat, n) => visit('nba', p, { stat, n, dir: 'over' }, String(CURRENT));
-  return h('section', null, h('div', { class: 'line head-line' }, h('h2', null, 'Meilleurs paris du jour'), h('button', { type: 'button', class: 'link', 'data-k': 'day-all', onclick: () => openDay() }, 'Tout voir')),
+  return h('section', { 'data-k': 'propositions' }, h('div', { class: 'line head-line' }, h('h2', null, 'Meilleurs paris du jour'), h('button', { type: 'button', class: 'link', 'data-k': 'day-all', onclick: () => openDay() }, 'Tout voir')),
     h('div', { class: 'card stack' }, riskSeg(),
       d.done < d.games.length ? waiting(d, 3)
         : [top.length ? h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))) : h('p', { class: 'empty' }, choice.kind === 'all' ? 'Rien d\'assez probable à ce niveau aujourd\'hui.' : `Rien en ${STATS[choice.kind].chip.toLowerCase()} à ce niveau.`),
@@ -553,14 +648,14 @@ function openDay(top = null) {
 }
 
 /* ---------- Pari sur le match du jour, depuis la fiche du joueur ou le ticket ---------- */
-const nextOf = (team) => day().value?.find((g) => g.state === 'pre' && !g.note && (g.home.id === team || g.away.id === team));
 function legFor(g, m, p, { stat, n, dir }) {
   return legOf(g, p, stat, n, dir, LINES[stat] && regular(p) ? chanceOf(forecast(g, m, p, stat), n, dir) : null);
 }
 // Le score et les stats d'un match, en direct ou terminé.
 async function loadResult(gid) {
   const data = await getJSON(`${SITE}/summary?event=${gid}`);
-  const c = data.header.competitions[0], { type, period, displayClock } = c.status;
+  const c = data.header.competitions[0], { type } = c.status;
+  const sides = Object.fromEntries(c.competitors.map((x) => [x.team.id, x.homeAway])), rival = (where) => c.competitors.find((x) => x.homeAway === where);
   const players = {};
   for (const t of data.boxscore?.players || []) {
     const { keys, athletes = [] } = t.statistics?.[0] || {};
@@ -569,29 +664,76 @@ async function loadResult(gid) {
       const v = Object.fromEntries(keys.map((k, i) => [k, a.stats[i]])), num = (k) => Number.parseInt(v[k], 10) || 0;
       const [fgm, fga, tpm, tpa, ftm, fta] = ['fieldGoalsMade-fieldGoalsAttempted', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'freeThrowsMade-freeThrowsAttempted'].flatMap((k) => (v[k] || '0-0').split('-').map(Number));
       const line = { min: num('minutes'), pts: num('points'), reb: num('rebounds'), ast: num('assists'), stl: num('steals'), blk: num('blocks'), to: num('turnovers'), pf: num('fouls'), fgm, fga, tpm, tpa, ftm, fta };
-      if (Object.values(line).some(Boolean)) players[a.athlete.id] = line;
+      if (a.starter || Object.values(line).some(Boolean)) players[a.athlete.id] = { ...line, name: a.athlete.displayName, short: a.athlete.shortName, side: sides[t.team.id], out: a.ejected || line.pf >= 6 };
     }
   }
-  const score = (where) => Number(c.competitors.find((x) => x.homeAway === where)?.score) || 0;
+  const teams = Object.fromEntries((data.boxscore?.teams || []).map((t) => {
+    const v = Object.fromEntries((t.statistics || []).map((x) => [x.name, Number(x.displayValue)])), n = (k) => v[k] || 0;
+    return [t.homeAway, { fgp: n('fieldGoalPct'), tpp: n('threePointFieldGoalPct'), reb: n('totalRebounds'), ast: n('assists'), to: n('totalTurnovers') || n('turnovers'), paint: n('pointsInPaint') }];
+  }));
+  const lines = (where) => (rival(where)?.linescores || []).map((x) => x.displayValue);
+  const score = (where) => Math.max(Number(rival(where)?.score) || 0, total(lines(where).map((x) => Number(x) || 0))); // le total arrive parfois après le détail
   const off = /POSTPONED|CANCELED|SUSPENDED/.test(type.name);
   return {
-    state: off ? 'off' : type.completed ? 'post' : type.state === 'post' ? 'off' : type.state, home: score('home'), away: score('away'), players,
-    note: off ? 'Reporté' : type.name === 'STATUS_HALFTIME' ? 'Mi-temps' : type.state === 'in' ? `${period > 4 ? 'Prol.' : `QT${period}`} ${displayClock || ''}`.trim() : '',
+    state: off ? 'off' : type.completed ? 'post' : type.state === 'post' ? 'off' : type.state, note: clockNote(c.status), at: played(c.status),
+    home: score('home'), away: score('away'), lines: { home: lines('home'), away: lines('away') },
+    players, teams: { home: {}, away: {}, ...teams }, win: data.winprobability?.at(-1)?.homeWinPercentage ?? null,
   };
+}
+const peek = (gid) => stock.get(`nba-direct-${gid}`)?.value;
+const watch = (gid, ttl = 25e3) => live(`nba-direct-${gid}`, peek(gid)?.state === 'post' ? 36e5 : ttl, () => loadResult(gid));
+
+/* La chance d'un pari pendant le match, vérifiée sur le déroulé de 260 matchs passés (362 000 situations) :
+   quand elle annonce 55 %, ça passe 55 % du temps, du premier quart-temps à la fin.
+   Moyenne attendue d'avant-match x temps restant, à peine corrigée par ce que le joueur a déjà fait (0,1 : un bon départ
+   ne prédit presque rien), et réduite quand le match est plié, parce que les titulaires sortent. */
+const solved = new Map();
+function solve(key, low, high, test) { // valeur pour laquelle le calcul d'avant-match redonne la chance annoncée
+  if (!solved.has(key)) {
+    let [a, b] = [low, high];
+    for (let i = 0; i < 24; i += 1) { const mid = (a + b) / 2; if (test(mid)) a = mid; else b = mid; }
+    solved.set(key, (a + b) / 2);
+  }
+  return solved.get(key);
+}
+function chanceNow(leg, r) {
+  if (leg.p == null || r?.state !== 'in') return null;
+  const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
+  const f = Math.min(1, r.at / 2880), left = r.at < 2880 ? 1 - f : ((300 - ((r.at - 2880) % 300)) % 300) / 2880;
+  let c;
+  if (leg.t === 'g') {
+    const [sd, live, more] = leg.who === 'both' ? [18, 16, 1.5] : [11.5, 10.2, 1];
+    const center = solve(`${leg.who}|${need}|${before}`, need - 90, need + 90, (x) => above(x, sd, need) < before);
+    const now = leg.who === 'both' ? r.home + r.away : r[leg.who];
+    c = now >= need ? 1 : above(now + left * ((1 - 0.2 * f) * center + 0.2 * now), live * Math.sqrt(left) + more, need);
+  } else {
+    if (!LINES[leg.k]) return null;
+    const { typ } = LINES[leg.k], line = r.players[leg.id], v = line ? STATS[leg.k].get(line) : 0;
+    if (v >= need) c = 1;
+    else if (line?.out || !left) c = 0;
+    else {
+      const m = solve(`${leg.k}|${need}|${before}`, 0.05, need * 4 + 4, (x) => chance({ mean: x, spread: typ(x) }, need) < before);
+      const gap = Math.abs(r.home - r.away), rest = f > 0.5 ? 0.8 * Math.min(1, Math.max(0, gap - 10) / 15) * Math.min(1, (f - 0.5) / 0.375) : 0;
+      const mean = left * ((1 - 0.1 * f) * m + 0.1 * v) * (1 - rest);
+      c = chance({ mean, spread: (mean * typ(m)) / m }, need - v);
+    }
+  }
+  return over ? c : 1 - c;
 }
 
 let topStat = 'pts';
 function nbaHome() {
   const games = day(), tops = live(`nba-top-${topStat}`, 36e5, () => loadTops(topStat));
-  const out = [];
+  const out = [PARIS.now()];
+  const turn = { in: 0, pre: 1, post: 2 }; // les matchs en cours d'abord
   if (!games.error || games.value) {
-    out.push(h('section', null, h('h2', null, 'Matchs du jour'),
+    out.push(h('section', { 'data-k': 'jour' }, h('h2', null, 'Matchs du jour'),
       games.value && !games.value.length ? h('p', { class: 'note' }, 'Pas de match NBA aujourd\'hui.')
-        : h('div', { class: 'scrollx rail', 'data-rail': 'jour' }, games.value ? games.value.map(gameCard) : [0, 1].map(() => h('div', { class: 'game ghost' })))));
+        : h('div', { class: 'scrollx rail', 'data-rail': 'jour' }, games.value ? [...games.value].sort((a, b) => turn[a.state] - turn[b.state]).map(gameCard) : [0, 1].map(() => h('div', { class: 'game ghost' })))));
   }
   out.push(daySection());
   if (!tops.error || tops.value) {
-    out.push(h('section', null, h('h2', null, 'Meilleurs de la saison'),
+    out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(TOPS).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, STATS[k].chip))),
       h('div', { class: 'scrollx rail', 'data-rail': `top-${topStat}` }, tops.value ? tops.value.map((p) => tile(p, dec(p.value), STATS[topStat].many, () => visit('nba', p, { stat: topStat, n: Math.max(1, Math.floor(p.value)), dir: 'over' }, String(CURRENT))))
         : [0, 1, 2].map(() => h('div', { class: 'tile ghost' })))));
@@ -650,18 +792,23 @@ SPORTS.nba = {
   // undefined : en cours de chargement ; null : pas de match prévu.
   next(p) {
     if (!p.active || !p.team) return null;
+    const g = day().value?.find((x) => x.state === 'in' && (x.home.id === p.team || x.away.id === p.team));
+    if (g) {
+      const [us, them] = g.home.id === p.team ? [g.home, g.away] : [g.away, g.home];
+      return { date: g.date, home: us === g.home, opp: them.abbr, oppName: them.name, short: them.name, onair: true, score: `${us.score} - ${them.score}, ${g.note}` };
+    }
     const box = live(`nba-suite-${p.id}`, 6e5, () => loadNext(p.id, p.team));
     return box.error ? null : box.value;
   },
-  // Le pari affiché, pour le match du jour : null s'il n'y a pas de match, undefined pendant le chargement.
+  // Le pari affiché, pour le match du jour, avant, pendant ou après : null s'il n'y a pas de match, undefined pendant le chargement.
   offer(p, bet) {
-    const g = p.active && p.team && nextOf(p.team);
+    const g = p.active && p.team && day().value?.find((x) => !(x.state === 'pre' && x.note) && (x.home.id === p.team || x.away.id === p.team));
     if (!g) return null;
-    const box = match(g), known = box.value?.players.find((x) => x.id === p.id);
-    if (!box.value && !box.error) return undefined;
+    const box = match(g), known = box.value?.players.find((x) => x.id === p.id), run = began(g) ? watch(g.id) : {};
+    if ((!box.value && !box.error) || (began(g) && !run.value && !run.error)) return undefined;
     return {
-      leg: known ? legFor(g, box.value, known, bet) : legOf(g, p, bet.stat, bet.n, bet.dir, null), gone: known ? absent(known) : GONE.includes(p.out),
-      text: `${dayWord(g.date)} ${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
+      leg: known ? legFor(g, box.value, known, bet) : legOf(g, p, bet.stat, bet.n, bet.dir, null), gone: !began(g) && (known ? absent(known) : GONE.includes(p.out)),
+      started: began(g), text: `${began(g) ? '' : `${dayWord(g.date)} `}${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
     };
   },
   // Recalcule un pari du ticket avec les dernières infos ; null si on ne peut pas (encore).
@@ -670,12 +817,16 @@ SPORTS.nba = {
     const m = g && g.state === 'pre' && (load ? match(g) : stock.get(`nba-match-${g.id}`))?.value, p = m && m.players.find((x) => x.id === leg.id);
     return p ? { ...legFor(g, m, p, { stat: leg.k, n: leg.n, dir: leg.dir }), gone: absent(p) } : null;
   },
-  result: loadResult,
+  watch,
+  peek,
+  started: (gid) => Boolean(stock.get('nba-jour')?.value?.some((g) => g.id === gid && began(g))),
+  recentsAt: 3, // les matchs et les paris du jour passent avant « Vus récemment »
+  chanceNow,
   face,
   // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
   tonight(p) {
     const g = p?.team && day().value?.find((x) => x.state !== 'post' && (x.home.id === p.team || x.away.id === p.team));
-    return g ? { date: g.date, onair: g.state === 'in', text: g.home.id === p.team ? `vs ${g.away.name}` : `@ ${g.home.name}` } : null;
+    return g ? { gid: g.id, date: g.date, onair: g.state === 'in', text: g.home.id === p.team ? `vs ${g.away.name}` : `@ ${g.home.name}` } : null;
   },
 
   // Par défaut : la saison en cours, sinon la dernière jouée.

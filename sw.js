@@ -1,5 +1,5 @@
 // Réseau d'abord, cache en secours : données fraîches en ligne, dernière version vue hors ligne.
-const CACHE = 'cotecote-v4';
+const CACHE = 'cotecote-v5';
 const SHELL = ['./', 'index.html', 'style.css', 'nba.js', 'tennis.js', 'paris.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,7 +21,7 @@ self.addEventListener('fetch', (e) => {
   const player = url.hostname === 'site.web.api.espn.com' && url.pathname.includes('/athletes/');
   if (request.method !== 'GET' || !(mine || player)) return;
   e.respondWith(
-    fetch(request)
+    (mine ? fetch(url.href, { cache: 'no-cache' }) : fetch(request)) // nos fichiers : toujours la dernière version
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
