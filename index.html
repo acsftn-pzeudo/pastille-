@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pastille, stats NBA</title>
-  <meta name="description" content="Cherche un joueur NBA, choisis une stat, vois match par match si ça passe.">
+  <title>Pastille, stats NBA et tennis</title>
+  <meta name="description" content="Cherche un joueur NBA, ATP ou WTA, choisis une stat, vois match par match si ça passe.">
   <meta name="theme-color" content="#11151c">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
@@ -15,6 +15,10 @@
   <header class="top">
     <div class="wrap top-in">
       <a class="brand" href="#" id="home" aria-label="Pastille, accueil"><i class="dot ok"></i><i class="dot ko"></i><span>Pastille</span></a>
+      <div class="sports" role="group" aria-label="Sport">
+        <button type="button" data-sport="nba" aria-pressed="true">NBA</button>
+        <button type="button" data-sport="tennis" aria-pressed="false">Tennis</button>
+      </div>
       <div class="search">
         <input id="q" type="search" placeholder="Joueur, ou « LeBron 25 pts »" autocomplete="off" spellcheck="false" enterkeyhint="search"
                role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list" aria-label="Chercher un joueur ou une stat">
@@ -23,8 +27,10 @@
     </div>
   </header>
   <main class="wrap" id="main"></main>
-  <footer class="wrap foot">Données ESPN, match par match depuis 1993-94. Présaison et All-Star Game exclus. Dates américaines.</footer>
+  <footer class="wrap foot" id="foot"></footer>
   <div id="tip" role="status" hidden></div>
+  <script src="nba.js"></script>
+  <script src="tennis.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

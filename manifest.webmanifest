@@ -1,7 +1,7 @@
 {
-  "name": "Pastille, stats NBA",
+  "name": "Pastille, stats NBA et tennis",
   "short_name": "Pastille",
-  "description": "Cherche un joueur NBA, choisis une stat, vois match par match si ça passe.",
+  "description": "Cherche un joueur NBA, ATP ou WTA, choisis une stat, vois match par match si ça passe.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

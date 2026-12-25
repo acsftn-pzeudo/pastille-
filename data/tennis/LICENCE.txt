@@ -1,0 +1,3 @@
+Données : Jeff Sackmann / Tennis Abstract (tennis_atp, tennis_wta), via OpenTennisData 2026.12.22.
+Modifications : conversion en JSON, un point de vue par joueur, forfaits retirés.
+Licence : CC BY-NC-SA 4.0, usage non commercial. https://creativecommons.org/licenses/by-nc-sa/4.0/
