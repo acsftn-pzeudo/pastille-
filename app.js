@@ -63,7 +63,7 @@ const store = {
 };
 const recentsKey = (key) => (key === 'nba' ? 'recents' : `recents-${key}`);
 const recentsOf = (key) => store.get(recentsKey(key), []).map((p) => ({ ...p, s: key }));
-const photoOf = (p) => (typeof p.photo === 'string' ? p.photo : null);
+const photoOf = (p) => (typeof p.photo === 'string' ? p.photo : (p.s && SPORTS[p.s]?.face?.(p.id)) || null);
 function remember(player) {
   const { id, name, color, info } = player;
   const others = store.get(recentsKey(S.sport), []).filter((p) => p.id !== id);
@@ -281,7 +281,7 @@ function avatar(p) {
   const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18;
   const words = (p.name || '').split(/[ -]/).filter(Boolean);
   return h('span', { class: 'ava', 'aria-hidden': 'true', style: `--c:#${color};--on:${light ? '#111114' : '#fff'}` },
-    words.length > 0 && words[0][0] + (words.length > 1 ? words.at(-1)[0] : ''), photoOf(p) && photo(p.photo));
+    words.length > 0 && words[0][0] + (words.length > 1 ? words.at(-1)[0] : ''), photoOf(p) && photo(photoOf(p)));
 }
 const update = (fn) => () => { fn(); render(); };
 const chevron = () => icon('next', 'go');
@@ -396,7 +396,7 @@ const personRow = (p, sub, onclick, extra) => h('button', { type: 'button', clas
 const skeletonList = (n) => h('div', { class: 'list', 'aria-label': 'Chargement' }, Array.from({ length: n }, () => h('div', { class: 'item' }, h('i', { class: 'ghost g-dot' }), h('i', { class: 'ghost g-bar' }))));
 const tile = (p, value, unit, onclick, sup) => h('button', { type: 'button', class: 'tile', style: `--team:${deep(p.color)}`, onclick },
   h('span', { class: 't-num num' }, value, sup && h('sup', null, sup)), h('small', null, unit), h('b', null, p.name),
-  photoOf(p) ? photo(p.photo) : h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')));
+  photoOf(p) ? photo(photoOf(p)) : h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')));
 const beadText = (g, st, ok) => (st.fixed ? (ok ? '✓' : '✗') : String(st.get(g)));
 const beads = (list, pass, st) => h('span', { class: 'beads num', role: 'img', 'aria-label': `Du plus ancien au plus récent : ${list.map((g) => (st.fixed ? (pass(g) ? 'passé' : 'raté') : st.get(g))).join(', ')}` },
   list.map((g) => h('i', { class: `bead ${pass(g) ? 'ok' : 'ko'}` }, beadText(g, st, pass(g)))));
@@ -542,7 +542,7 @@ function heroView() {
   const info = p.info ? p.info.filter(Boolean).join(' · ') : shown.team || '';
   return h('header', { class: 'hero', style: `--team:${deep(shown.color)}` },
     p.crest && h('img', { class: 'h-crest', alt: '', src: p.crest, onerror: (e) => e.target.remove() }),
-    h('div', { class: 'h-face' }, photoOf(shown) && photo(shown.photo)),
+    h('div', { class: 'h-face' }, photoOf(shown) && photo(photoOf(shown))),
     h('div', { class: 'h-text' },
       h('h1', { class: long > 11 ? 'xs' : long > 8 ? 's' : null }, words.length > 1 && h('span', null, words[0]), last),
       h('p', null, info), p.out && h('span', { class: 'tag' }, p.out)),

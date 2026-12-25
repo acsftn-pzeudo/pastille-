@@ -456,6 +456,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .x-out { font-size: 15px; line-height: 1.45; }
 .x-out .tag { margin-right: 8px; }
 .picks { margin: -4px -16px 0; }
+.maybe { display: block; color: var(--warn); font-weight: 600; }
 .pick { position: relative; display: flex; align-items: center; padding-right: 10px; }
 .pick + .pick::before, .leg + .leg::before, .who + .who::before { content: ""; position: absolute; top: 0; right: 0; left: 68px; height: 1px; background: var(--line); }
 .pick-in { flex: 1; min-width: 0; min-height: 76px; display: flex; align-items: center; gap: 12px; padding: 9px 4px 9px 16px; text-align: left; border-radius: 14px; }
@@ -790,7 +791,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
   .bar .topfind { display: flex; width: 280px; min-height: 42px; margin-left: auto; font-size: 16px; }
   .page.wide { max-width: none; }
   .rail, .page .chips, .heads { flex-wrap: wrap; }
-  .game { flex: 0 1 288px; }
+  .game { flex: 1 1 288px; max-width: 380px; }
   .player { max-width: none; grid-template-columns: 384px minmax(0, 1fr); gap: 20px; align-items: start; }
   .hero { grid-column: 1 / -1; padding: 8px 28px 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .h-text { width: calc(100% - 270px); }

@@ -443,7 +443,7 @@ function absentCard(g, m) {
 
 const riskSeg = () => seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)());
 const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ...PICKS.map((k) => [k, STATS[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
-const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && l.out, ...sub].filter(Boolean).map((x) => x.replaceAll(' ', '\u00a0')).join('\u00a0· '), () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
+const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), sub.filter(Boolean).map((x) => x.replaceAll(' ', '\u00a0')).join('\u00a0· ')], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
 
 function oversCard(g, m, open) {
   const lines = rankPicks(picksOf(g, m)), shown = lines.slice(0, choice.shown || 6);
