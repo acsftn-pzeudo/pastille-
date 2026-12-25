@@ -246,18 +246,24 @@ async function findPhoto(name) {
 /* ---------- Mise à jour des données ---------- */
 const dayText = (n) => toDate(n).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 let feedback = '';
-function updatePanel(open) {
+// Rempli dès que les fichiers importés sont lus.
+function status() {
+  const el = h('small', null, 'Vérification…');
+  const short = (n) => toDate(n).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+  imports().then((files) => {
+    const last = (tour) => Math.max(0, ...files.filter((f) => f.tour === tour).map((f) => f.last));
+    el.textContent = last('atp') || last('wta')
+      ? ['atp', 'wta'].map((t) => `${t.toUpperCase()} : ${last(t) ? short(last(t)) : 'mai 2026'}`).join(' · ')
+      : 'Pour l\'instant, jusqu\'à Roland-Garros 2026';
+  });
+  return el;
+}
+
+function updateView() {
   const today = new Date(), now = today.getFullYear();
   const years = today.getMonth() < 3 ? [now - 1, now] : [now]; // en début d'année, la saison passée sert encore
-  const link = (name, label) => h('a', { class: 'chip', href: FILES + name, target: '_blank', rel: 'noopener' }, label);
-  const status = h('p', null, 'Vérification…');
+  const link = (name, label) => h('a', { class: 'soft', href: FILES + name, target: '_blank', rel: 'noopener' }, label);
   const note = h('p', { class: 'note', role: 'status' }, feedback);
-  imports().then((files) => {
-    status.textContent = ['atp', 'wta'].map((tour) => {
-      const last = Math.max(0, ...files.filter((f) => f.tour === tour).map((f) => f.last));
-      return `${tour.toUpperCase()} : ${last ? `à jour au ${dayText(last)}` : 'jusqu\'à Roland-Garros 2026'}`;
-    }).join('. ') + '.';
-  });
   const pick = h('input', { type: 'file', id: 'csv', class: 'file', multiple: true, accept: '.csv,text/csv,text/plain', onchange: async (e) => {
     const files = [...e.target.files];
     if (!files.length) return;
@@ -273,15 +279,16 @@ function updatePanel(open) {
     feedback = lines.join(' ');
     refresh();
   } });
-  return h('details', { class: 'panel update', open },
-    h('summary', null, 'Mettre à jour les résultats tennis'),
-    status,
-    h('ol', null,
-      h('li', null, 'Télécharge les fichiers : ', h('span', { class: 'row' }, years.flatMap((y) => [link(`${y}.csv`, `ATP ${y}`), link(`${y}_wta.csv`, `WTA ${y}`)]))),
-      h('li', null, 'Reviens ici et choisis-les : ', h('span', { class: 'row' }, h('label', { class: 'chip', for: 'csv' }, 'Choisir les fichiers'), pick))),
-    note,
-    h('p', { class: 'note' }, 'Les fichiers viennent de ', h('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, 'TennisMyLife'), ' et restent uniquement sur cet appareil. Refais-le quand tu veux des résultats plus récents.'));
+  return [
+    h('p', { class: 'note' }, status()),
+    h('ol', { class: 'steps' },
+      h('li', { class: 'card' }, h('b', null, '1. Télécharge les fichiers'), h('div', { class: 'two' }, years.flatMap((y) => [link(`${y}.csv`, `ATP ${y}`), link(`${y}_wta.csv`, `WTA ${y}`)]))),
+      h('li', { class: 'card' }, h('b', null, '2. Reviens ici et choisis-les'), pick, h('label', { class: 'primary', for: 'csv' }, 'Choisir les fichiers'), note)),
+    h('p', { class: 'note' }, 'Fichiers de ', h('a', { href: SOURCE, target: '_blank', rel: 'noopener' }, 'TennisMyLife'), ', gardés uniquement sur cet appareil. Évite la navigation privée, elle les efface.'),
+  ];
 }
+
+const tourColor = (tour) => (tour === 'atp' ? '12406b' : '5a2a78');
 
 /* ---------- Le sport, tel qu'app.js l'utilise ---------- */
 const when = (g) => g.date.toLocaleDateString('fr-FR', g.exact ? { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' } : { timeZone: 'UTC', month: 'short', year: 'numeric' });
@@ -303,13 +310,12 @@ SPORTS.tennis = {
   ],
   special: [[/(?:^|\s)(?:1er|premier) set(?: gagne)?(?=\s|$)/, 's1'], [/(?:^|\s)(?:victoires?|gagne)(?=\s|$)/, 'win']],
   nicknames: { nole: 'djokovic', rafa: 'nadal', carlitos: 'alcaraz' },
+  title: 'Tennis',
   placeholder: 'Joueur, ou « Sinner 10 aces »',
-  hero: ['Est-ce que ça passe, match après match ?', 'Cherche un joueur ATP ou une joueuse WTA et une stat. Chaque match devient une pastille : verte si le seuil est atteint, rouge sinon.'],
   examples: ['Sinner 8 aces', 'Swiatek victoire', 'Sabalenka 3 breaks', 'Alcaraz 22 jeux dans le match'],
   footer: ['Archive : ', ['Jeff Sackmann / Tennis Abstract', 'https://www.tennisabstract.com/'], ' via ', ['OpenTennisData', 'https://github.com/OpenTennisData/opentennisdata'], ', licence ', ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/'], ', données adaptées. Tableaux principaux en simple, forfaits exclus. Stats de service depuis 1991 (ATP) et surtout depuis 2016 (WTA).'],
   noData: (name) => `Aucun match trouvé pour ${name}.`,
-  homeExtra: () => updatePanel(Boolean(feedback)),
-  playerExtra: () => updatePanel(Boolean(feedback)),
+  update: { title: 'Résultats tennis', status, view: updateView, open: () => { feedback = ''; } },
 
   async search(name) {
     const words = nameKey(name).split(' ').filter(Boolean);
@@ -319,7 +325,7 @@ SPORTS.tennis = {
     return [...(await loadPeople()).values()]
       .filter((p) => { const parts = p.key.split(' '); return words.every((w) => parts.some((x) => x.startsWith(w))); })
       .sort((a, b) => score(b) - score(a)).slice(0, 10)
-      .map((p) => ({ id: p.id, name: p.name, team: [p.tour.toUpperCase(), p.country, p.last < now - 1 && `jusqu'en ${p.last}`].filter(Boolean).join(' · ') }));
+      .map((p) => ({ id: p.id, name: p.name, color: tourColor(p.tour), team: [p.tour.toUpperCase(), p.country, p.last < now - 1 && `jusqu'en ${p.last}`].filter(Boolean).join(' · ') }));
   },
   games: async (id, y) => (await history(id)).filter((g) => g.season === y),
 
@@ -331,7 +337,7 @@ SPORTS.tennis = {
     const hand = { R: p.tour === 'atp' ? 'droitier' : 'droitière', L: p.tour === 'atp' ? 'gaucher' : 'gauchère' }[p.hand];
     return {
       player: {
-        id, name: p.name, active: p.last >= new Date().getFullYear() - 1, color: p.tour === 'atp' ? '12406b' : '5a2a78',
+        id, name: p.name, active: p.last >= new Date().getFullYear() - 1, color: tourColor(p.tour),
         photo: findPhoto(p.name),
         info: [p.tour.toUpperCase(), p.country, p.best && `meilleur classement ${p.best}`, hand, p.height && `${p.height} cm`],
       },
@@ -344,7 +350,6 @@ SPORTS.tennis = {
   defaultSeason: (seasons, data) => (data.crowded && seasons[1] ? seasons[1] : seasons[0]),
   quickSeasons: (seasons) => seasons.slice(0, 2).reverse(),
   seasonName: String,
-  seasonLabel: String,
 
   filters: [
     { key: 'surface', label: 'Surface', options: [['all', 'Toutes surfaces'], ['H', 'Dur'], ['C', 'Terre battue'], ['G', 'Gazon'], ['P', 'Moquette']], test: (g, v) => g.surface === v },
@@ -353,12 +358,13 @@ SPORTS.tennis = {
   ],
   month: (g) => g.date.toLocaleDateString('fr-FR', { timeZone: 'UTC', month: 'short' }),
   axisLabel: (g) => plain(g.oppName).split(/[ -]/).at(-1).slice(0, 3).toUpperCase(),
-  lastText: (g) => `jusqu'à ${g.tourney}, ${when(g)}`,
+  lastText: (g) => `à ${g.tourney}, ${when(g)}`,
   tip: (g) => [`contre ${g.oppName}${g.oppRank ? ` (${g.oppRank}e)` : ''}`, `${g.win ? 'victoire' : 'défaite'} ${g.score}`, `${g.tourney}, ${ROUND_NAMES[g.round] || g.round}`, `${SURFACES[g.surface] || ''}, ${when(g)}`],
+  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney}, ${g.round} · ${when(g)}`],
   headline: [['Bilan', record], ['Aces', mean1('ace')], ['Doubles f.', mean1('df')], ['% 1res b.', mean1('fs')]],
   columns: [
     ['Date', when, true], ['Tournoi', (g) => `${g.tourney}, ${g.round}`, true], ['Adversaire', (g) => `${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, true],
-    ['Score', (g) => `${g.win ? 'V' : 'D'} ${g.score}`, true], ['Surface', (g) => SURFACES[g.surface] || '–', true],
+    ['Score', (g) => `${g.win ? 'V' : 'D'} ${g.score}`, true], ['Surface', (g) => SURFACES[g.surface] || '–', 'détail'],
     ['Aces', (g) => show(g.me.ace)], ['DF', (g) => show(g.me.df)], ['% 1re', (g) => show(STATS.fs.get(g))], ['Breaks', (g) => show(STATS.bk.get(g))], ['Jeux', (g) => show(STATS.tg.get(g))], ['Min', (g) => show(g.min)],
   ],
   career: [['V-D', record], ['Aces', mean1('ace')], ['DF', mean1('df')], ['% 1re', mean1('fs')], ['Breaks', mean1('bk')], ['Jeux', mean1('tg')], ['Min', mean1('min')]],

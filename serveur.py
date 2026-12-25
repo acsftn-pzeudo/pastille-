@@ -1,4 +1,4 @@
-"""Petit serveur local pour Pastille : python serveur.py, puis http://localhost:5173"""
+"""Petit serveur local pour CoteCote : python serveur.py, puis http://localhost:5173"""
 import sys
 import webbrowser
 from functools import partial
@@ -25,7 +25,7 @@ if __name__ == "__main__":
     handler = partial(Handler, directory=str(Path(__file__).parent))
     server = ThreadingHTTPServer(("127.0.0.1", PORT), handler)
     url = f"http://localhost:{PORT}"
-    print(f"Pastille tourne sur {url}  (Ctrl+C pour arrêter)", flush=True)
+    print(f"CoteCote tourne sur {url}  (Ctrl+C pour arrêter)", flush=True)
     if "--sans-navigateur" not in sys.argv:
         webbrowser.open(url)
     try:

@@ -141,8 +141,8 @@ SPORTS.nba = {
   aliases: ALIASES,
   special: [[/(?:^|\s)(?:triple[ -]?double|td)(?=\s|$)/, 'td'], [/(?:^|\s)(?:double[ -]?double|dd)(?=\s|$)/, 'dd']],
   nicknames: NICKNAMES,
+  title: 'Basket',
   placeholder: 'Joueur, ou « LeBron 25 pts »',
-  hero: ['Est-ce que ça passe, match après match ?', 'Cherche un joueur NBA et une stat. Chaque match devient une pastille : verte si le seuil est atteint, rouge sinon.'],
   examples: ['LeBron James 20 pts', 'Wembanyama 3 contres', 'Stephen Curry 5 tirs à 3', 'Jokic triple-double'],
   footer: ['Données ESPN, match par match depuis 1993-94. Présaison et All-Star Game exclus. Dates américaines.'],
   noData: (name) => `Pas de matchs détaillés pour ${name}. ESPN fournit le match par match à partir de la saison 1993-94.`,
@@ -174,7 +174,6 @@ SPORTS.nba = {
     return quick.length ? quick : seasons.slice(0, 1);
   },
   seasonName: (y) => `${y - 1}-${String(y).slice(-2)}`,
-  seasonLabel: (y) => `${y - 1}-${String(y).slice(-2)}${y === CURRENT ? ' (en cours)' : ''}`,
 
   filters: [
     { key: 'comp', label: 'Compétition', options: [['all', 'Saison + playoffs'], ['reg', 'Saison régulière'], ['po', 'Playoffs et play-in']], test: (g, v) => (v === 'po') === g.playoff },
@@ -182,8 +181,9 @@ SPORTS.nba = {
   ],
   month: (g) => nbaDay(g.date, { month: 'short' }),
   axisLabel: (g) => g.opp,
-  lastText: (g) => `jusqu'au ${nbaDay(g.date)}`,
+  lastText: (g) => `le ${nbaDay(g.date)}`,
   tip: (g) => [`${g.home ? 'contre' : 'chez'} ${g.oppName}`, `${nbaDay(g.date)}, ${g.win ? 'victoire' : 'défaite'} ${g.score}`, `${g.min} min${g.playoff ? ', playoffs' : ''}`],
+  row: (g) => [`${g.home ? 'vs' : '@'} ${g.oppName}`, `${g.win ? 'V' : 'D'} ${g.score} · ${nbaDay(g.date)}${g.playoff ? ' · playoffs' : ''}`],
   headline: [['pts', 'Points'], ['reb', 'Rebonds'], ['ast', 'Passes'], ['min', 'Minutes']].map(([k, t]) => [t, (list) => average(list, STATS[k].get)]),
   columns: [
     ['Date', (g) => nbaDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${g.win ? 'V' : 'D'} ${g.score}`, true],

@@ -3,31 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pastille, stats NBA et tennis</title>
+  <title>CoteCote</title>
   <meta name="description" content="Cherche un joueur NBA, ATP ou WTA, choisis une stat, vois match par match si ça passe.">
-  <meta name="theme-color" content="#11151c">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-title" content="CoteCote">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap top-in">
-      <a class="brand" href="#" id="home" aria-label="Pastille, accueil"><i class="dot ok"></i><i class="dot ko"></i><span>Pastille</span></a>
-      <div class="sports" role="group" aria-label="Sport">
-        <button type="button" data-sport="nba" aria-pressed="true">NBA</button>
-        <button type="button" data-sport="tennis" aria-pressed="false">Tennis</button>
-      </div>
-      <div class="search">
-        <input id="q" type="search" placeholder="Joueur, ou « LeBron 25 pts »" autocomplete="off" spellcheck="false" enterkeyhint="search"
-               role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list" aria-label="Chercher un joueur ou une stat">
-        <ul id="results" role="listbox" aria-label="Résultats" hidden></ul>
-      </div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></symbol>
+    <symbol id="i-nba" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6c3.6 3.4 3.6 9.4 0 12.8M18.4 5.6c-3.6 3.4-3.6 9.4 0 12.8"/></symbol>
+    <symbol id="i-tennis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M4.6 7c4.4.7 7 5.7 5.1 13.7M19.4 17c-4.4-.7-7-5.7-5.1-13.7"/></symbol>
+    <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="logo" viewBox="0 0 34 20"><path class="c1" d="M14.7 5.3a6.6 6.6 0 1 0 0 9.4"/><path class="c2" d="M30.7 5.3a6.6 6.6 0 1 0 0 9.4"/></symbol>
+  </svg>
+
+  <header class="bar">
+    <div class="wrap bar-in">
+      <button id="back" class="back" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span></span></button>
+      <a class="brand" href="#s=suivis" id="home" aria-label="CoteCote, accueil"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>CoteCote</a>
+      <div id="title" class="bar-title" aria-hidden="true"></div>
+      <nav class="topnav" aria-label="Sections">
+        <button type="button" data-tab="suivis">Suivis</button>
+        <button type="button" data-tab="nba">Basket</button>
+        <button type="button" data-tab="tennis">Tennis</button>
+      </nav>
+      <button type="button" class="field topfind" data-find><svg class="i" aria-hidden="true"><use href="#i-find"/></svg>Chercher un joueur</button>
     </div>
   </header>
+
   <main class="wrap" id="main"></main>
   <footer class="wrap foot" id="foot"></footer>
+
+  <nav class="tabbar" aria-label="Sections">
+    <div class="tabs">
+      <button type="button" data-tab="suivis"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg>Suivis</button>
+      <button type="button" data-tab="nba"><svg class="i" aria-hidden="true"><use href="#i-nba"/></svg>Basket</button>
+      <button type="button" data-tab="tennis"><svg class="i" aria-hidden="true"><use href="#i-tennis"/></svg>Tennis</button>
+    </div>
+    <button type="button" class="findbtn" data-find aria-label="Chercher un joueur"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg></button>
+  </nav>
+
+  <dialog id="finder" aria-label="Chercher un joueur">
+    <div class="finder-top">
+      <label class="field"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg>
+        <input id="q" type="search" placeholder="Joueur, ou « Sinner 8 aces »" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"
+               role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list" aria-label="Joueur, avec une stat si tu veux"></label>
+      <button type="button" class="link" id="cancel">Annuler</button>
+    </div>
+    <div id="results" role="listbox" aria-label="Résultats"></div>
+  </dialog>
+
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-top" id="grab"><i class="grabber"></i><h2 id="sheet-title"></h2><button type="button" class="link strong" id="sheet-ok">OK</button></div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </dialog>
+
   <div id="tip" role="status" hidden></div>
   <script src="nba.js"></script>
   <script src="tennis.js"></script>
