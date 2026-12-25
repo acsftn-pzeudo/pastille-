@@ -71,12 +71,13 @@ async function searchPlayers(name, signal) {
 const cache = new Map();
 function loadSeason(id, season) {
   const key = `${id}/${season || 'latest'}`;
-  if (!cache.has(key)) {
+  // La saison en cours bouge : on la recharge après 20 minutes, même si l'appli est restée ouverte.
+  if (!cache.has(key) || ((!season || season === CURRENT) && Date.now() - cache.get(key).at > 12e5)) {
     const p = getJSON(`${ATHLETES}/${id}/gamelog${season ? `?season=${season}` : ''}`).then(parseLog);
     p.catch(() => cache.delete(key));
-    cache.set(key, p);
+    cache.set(key, { at: Date.now(), p });
   }
-  return cache.get(key);
+  return cache.get(key).p;
 }
 
 // Sans saison précisée, ESPN répond 500 pour beaucoup d'anciens (Jordan, Shaq, Iverson).
@@ -201,6 +202,16 @@ function gameCard(g) {
 }
 
 /* ---------- Analyse d'un match ---------- */
+// Une même donnée demandée par plusieurs écrans n'est chargée qu'une fois.
+const kept = new Map();
+function once(key, ttl, load) {
+  const hit = kept.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.p;
+  const p = load();
+  kept.set(key, { at: Date.now(), p });
+  p.catch(() => kept.delete(key));
+  return p;
+}
 // Les 30 équipes : ce qu'elles font (own) et ce que leurs adversaires font contre elles (opp).
 async function loadLeague() {
   const data = await getJSON(`${API}/common/v3/sports/basketball/nba/statistics/byteam?limit=30`);
@@ -208,13 +219,14 @@ async function loadLeague() {
   const read = (cats, split) => {
     const v = Object.fromEntries(cats.filter((c) => c.splitId === split).flatMap((c) => names[c.name].map((n, i) => [n, c.values[i]])));
     return {
-      pts: v.avgPoints, reb: v.avgRebounds, ast: v.avgAssists, tpm: v.avgThreePointFieldGoalsMade, stl: v.avgSteals, blk: v.avgBlocks, pra: v.avgPoints + v.avgRebounds + v.avgAssists,
+      pts: v.avgPoints, reb: v.avgRebounds, ast: v.avgAssists, tpm: v.avgThreePointFieldGoalsMade, stl: v.avgSteals, blk: v.avgBlocks,
       pace: v.avgFieldGoalsAttempted + 0.44 * v.avgFreeThrowsAttempted - v.avgOffensiveRebounds + v.avgTurnovers,
     };
   };
   return Object.fromEntries(data.teams.map((t) => [t.team.id, { own: read(t.categories, '0'), opp: read(t.categories, '900') }]));
 }
-const leagueMean = (league, side, k) => { const all = Object.values(league); return all.reduce((a, t) => a + t[side][k], 0) / all.length; };
+const total = (list) => list.reduce((a, b) => a + b, 0);
+const leagueMean = (league, side, k) => { const all = Object.values(league); return total(all.map((t) => t[side][k])) / all.length; };
 // 1 = la plus grande valeur des 30 équipes.
 const rankOf = (league, id, side, k) => 1 + Object.values(league).filter((t) => t[side][k] > league[id][side][k]).length;
 
@@ -225,114 +237,200 @@ async function loadResults(team, until) {
     return { date: new Date(e.date), opp: them.team.id, us: Number(us.score?.value), them: Number(them.score?.value) };
   }).filter((r) => r.us && r.them).sort((a, b) => a.date - b.date);
 }
+const teamOf = (t) => once(`equipe-${t.id}`, 6e5, () => loadTeam(t));
 
-const GONE = ['Absent', 'Suspendu'];
 async function loadMatch(g) {
-  const sides = [g.away, g.home];
-  const [league, rosters, results] = await Promise.all([loadLeague(), Promise.all(sides.map(loadTeam)), Promise.all(sides.map((t) => loadResults(t, g.date)))]);
-  sides.forEach((t, i) => stock.set(`nba-equipe-${t.id}`, { at: Date.now(), value: rosters[i] }));
-  const likely = rosters.flatMap((list, side) => list.filter((p) => p.mean?.min >= 16 && !GONE.includes(p.out)).map((p) => ({ ...p, side })));
-  const logs = await Promise.allSettled(likely.map((p) => loadSeason(p.id, CURRENT)));
-  if (likely.length && logs.every((l) => l.status === 'rejected')) throw logs[0].reason;
-  const players = likely.map((p, i) => ({ ...p, games: (logs[i].value?.games || []).filter((x) => x.date < g.date) }));
-  return { league, results, players, out: rosters.map((list) => list.filter((p) => p.out && p.mean?.min >= 14)) };
+  const [league, ...rosters] = await Promise.all([once('ligue', 36e5, loadLeague), teamOf(g.away), teamOf(g.home)]);
+  const core = rosters.flatMap((list, side) => list.filter((p) => p.mean?.min >= 16).map((p) => ({ ...p, side })));
+  const logs = await Promise.allSettled(core.map((p) => loadSeason(p.id, CURRENT)));
+  if (core.length && logs.every((l) => l.status === 'rejected')) throw logs[0].reason;
+  const players = core.map((p, i) => ({ ...p, games: (logs[i].value?.games || []).filter((x) => x.date < g.date) })).filter((p) => p.games.length)
+    .map((p) => ({ ...p, ids: new Set(p.games.map((x) => x.id)), avg: Object.fromEntries(['pts', 'reb', 'ast'].map((k) => [k, total(p.games.map((x) => x[k])) / p.games.length])) }));
+  return { league, players };
 }
+const match = (g) => live(`nba-match-${g.id}`, 12e5, () => loadMatch(g));
 
 /* Chance de dépasser un seuil. Réglages choisis en rejouant les 453 premiers matchs de 2026-27 :
-   moyenne pondérée (un match compte moitié moins tous les 10 matchs), corrigée de la moitié de l'écart
-   de la défense adverse avec la ligue, puis loi binomiale négative. La défense par poste a été essayée :
-   elle dégradait les prévisions. typ = variance habituelle pour une moyenne donnée. */
+   - moyenne pondérée, un match compte moitié moins tous les 10 matchs ;
+   - corrigée de la moitié de l'écart entre la défense adverse et la ligue ;
+   - corrigée des absents : ce qui manque ce soir dans l'équipe, moins ce qui manquait d'habitude, fois « lift » ;
+   - loi binomiale négative, puis rapprochée un peu de 50 % (les tout premiers choix étaient annoncés trop haut).
+   Essayés et écartés parce qu'ils dégradaient les prévisions : défense par poste, écart avec / sans un coéquipier.
+   typ = variance habituelle pour une moyenne donnée ; by = ce qu'on compte chez les absents. */
 const LINES = {
-  pts: { step: 5, from: 10, typ: (m) => 1.9 * m + 8 }, reb: { step: 1, from: 4, typ: (m) => 1.4 * m + 0.3 }, ast: { step: 1, from: 3, typ: (m) => 1.35 * m + 0.2 },
-  tpm: { step: 1, from: 1, typ: (m) => 1.05 * m + 0.15 }, pra: { step: 5, from: 15, typ: (m) => 2 * m + 10 },
+  pts: { step: 5, from: 10, lift: 0.4, by: 'pts', typ: (m) => 1.9 * m + 8 }, reb: { step: 1, from: 4, lift: 0.5, by: 'reb', typ: (m) => 1.4 * m + 0.3 },
+  ast: { step: 1, from: 3, lift: 0.8, by: 'ast', typ: (m) => 1.35 * m + 0.2 }, tpm: { step: 1, from: 1, lift: 0.2, by: 'pts', typ: (m) => 1.05 * m + 0.15 },
+  pra: { step: 5, from: 15, lift: 0.4, by: 'pts', of: ['pts', 'reb', 'ast'], typ: (m) => 2 * m + 10 },
+  pr: { lift: 0.4, by: 'pts', of: ['pts', 'reb'], typ: (m) => 1.95 * m + 9 }, pa: { lift: 0.45, by: 'pts', of: ['pts', 'ast'], typ: (m) => 1.95 * m + 9 },
+  ra: { lift: 0.6, by: 'reb', of: ['reb', 'ast'], typ: (m) => 1.5 * m + 0.6 }, stl: { lift: 0, by: 'pts', typ: (m) => 1.05 * m + 0.02 },
+  blk: { lift: 0, by: 'pts', typ: (m) => 1.1 * m + 0.02 }, sb: { lift: 0, by: 'pts', of: ['stl', 'blk'], typ: (m) => 1.1 * m + 0.03 },
 };
-const CEILING = { 0.8: 0.92, 0.65: 0.8, 0.5: 0.65 };
-function forecast(games, k, factor = 1) {
-  const x = games.map(STATS[k].get), n = x.length;
+const PICKS = ['pts', 'reb', 'ast', 'tpm', 'pra'];
+const CEILING = { 0.8: 0.92, 0.65: 0.8, 0.5: 0.65 }; // au-delà, le pari est trop évident pour rapporter
+
+const GONE = ['Absent', 'Suspendu'];
+const flips = new Map(); // « et s'il ne jouait pas ? » : choix faits à la main, prioritaires sur l'annonce
+const absent = (p) => flips.get(p.id) ?? GONE.includes(p.out);
+const regular = (p) => p.games.length >= 8 && total(p.games.slice(-10).map((x) => x.min)) / Math.min(10, p.games.length) >= 20;
+const mates = (m, p) => m.players.filter((q) => q.side === p.side && q.id !== p.id && q.games.length >= 5);
+const age = (i, n) => 0.5 ** ((n - 1 - i) / 10);
+
+// Production des coéquipiers absents : ce soir, et en moyenne dans les matchs du joueur.
+function missing(m, p, by) {
+  const team = mates(m, p), n = p.games.length;
+  let past = 0, weight = 0;
+  p.games.forEach((x, i) => { const w = age(i, n); weight += w; past += w * total(team.filter((q) => !q.ids.has(x.id)).map((q) => q.avg[by])); });
+  return { now: total(team.filter(absent).map((q) => q.avg[by])), past: past / weight };
+}
+function forecast(g, m, p, k) {
+  const { lift, by, typ, of = [k] } = LINES[k];
+  const x = p.games.map(STATS[k].get), n = x.length;
   let sum = 0, weight = 0;
-  x.forEach((v, i) => { const w = 0.5 ** ((n - 1 - i) / 10); sum += w * v; weight += w; });
-  const flat = x.reduce((a, b) => a + b, 0) / n, own = x.reduce((a, v) => a + (v - flat) ** 2, 0) / Math.max(1, n - 1);
-  const mean = (sum / weight) * (1 + (factor - 1) / 2);
-  return { mean, spread: ((n * own + 8 * LINES[k].typ(flat)) / (n + 8)) * (1 + 1 / n) };
+  x.forEach((v, i) => { sum += age(i, n) * v; weight += age(i, n); });
+  const flat = total(x) / n, own = total(x.map((v) => (v - flat) ** 2)) / Math.max(1, n - 1);
+  const foe = m.league[p.side ? g.away.id : g.home.id].opp;
+  const defense = total(of.map((s) => foe[s])) / total(of.map((s) => leagueMean(m.league, 'opp', s)));
+  const gap = lift ? missing(m, p, by) : { now: 0, past: 0 };
+  const boost = Math.min(1.35, Math.max(0.8, 1 + (lift * (gap.now - gap.past)) / 100));
+  return { mean: (sum / weight) * (1 + (defense - 1) / 2) * boost, spread: ((n * own + 8 * typ(flat)) / (n + 8)) * (1 + 1 / n) };
 }
 function chance({ mean, spread }, n) {
-  if (mean <= 0) return 0;
+  if (n <= 0) return 1;
+  if (mean <= 0) return 0.001;
   const r = (mean * mean) / (Math.max(spread, mean * 1.02) - mean), q = r / (r + mean);
   let p = q ** r, below = 0;
   for (let i = 0; i < n; i += 1) { below += p; p *= ((i + r) / (i + 1)) * (1 - q); }
-  return Math.min(1, Math.max(0, 1 - below));
+  const raw = Math.min(0.999, Math.max(0.001, 1 - below));
+  return 1 / (1 + ((1 - raw) / raw) ** 0.92);
 }
-// Le plus haut seuil qui garde au moins la chance demandée ; s'il est presque certain, il n'a pas d'intérêt.
-function bestLine(p, k, floor, factor) {
-  const f = forecast(p.games, k, factor), { step, from } = LINES[k];
-  let best = null;
-  for (let n = from; n <= 80; n += step) { const c = chance(f, n); if (c < floor) break; best = { p, k, n, chance: c }; }
-  return best && best.chance <= CEILING[floor] && { ...best, hits: p.games.filter((x) => STATS[k].get(x) >= best.n).length };
+const chanceOf = (f, n, dir) => (dir === 'under' ? 1 - chance(f, n + 1) : chance(f, n));
+
+// Dans quels matchs passés ce pari aurait été réussi : sert à lier deux paris sur le même joueur.
+function hitWeights(p, k, dir, c) {
+  const x = p.games.map(STATS[k].get), out = x.map(() => 0);
+  let need = c * x.length;
+  for (const v of [...new Set(x)].sort((a, b) => (dir === 'under' ? a - b : b - a))) {
+    const ties = x.flatMap((w, i) => (w === v ? [i] : [])), part = Math.min(1, need / ties.length);
+    ties.forEach((i) => { out[i] = Math.round(part * 100) / 100; });
+    need -= part * ties.length;
+    if (need < 0.001) break;
+  }
+  return out;
 }
-const regular = (p) => p.games.length >= 8 && p.games.slice(-10).reduce((a, x) => a + x.min, 0) / Math.min(10, p.games.length) >= 20;
+const matchName = (g) => `${g.away.name} - ${g.home.name}`;
+const legOf = (g, p, k, n, dir, c) => ({
+  t: 'p', s: 'nba', id: p.id, name: p.name, color: p.color, gid: g.id, date: Number(g.date), match: matchName(g), k, n, dir,
+  p: c, u: c != null && p.games ? hitWeights(p, k, dir, c) : null,
+});
+
+// Tous les paris intéressants d'un match : pour chaque joueur et chaque stat, le plus haut seuil à chaque niveau de risque.
+function picksOf(g, m) {
+  const foes = [`@ ${g.home.name}`, `vs ${g.away.name}`];
+  return m.players.filter((p) => regular(p) && !absent(p)).flatMap((p) => PICKS.flatMap((k) => {
+    const f = forecast(g, m, p, k), { step, from } = LINES[k];
+    return Object.keys(CEILING).map(Number).flatMap((level) => {
+      let best = null;
+      for (let n = from; n <= 80; n += step) { const c = chance(f, n); if (c < level) break; best = { n, c }; }
+      return best && best.c <= CEILING[level] ? [{ level, ...legOf(g, p, k, best.n, 'over', best.c), hits: p.games.filter((x) => STATS[k].get(x) >= best.n).length, played: p.games.length, out: p.out, foe: foes[p.side] }] : [];
+    });
+  }));
+}
+// Le meilleur pari de chaque joueur, du plus probable au moins probable.
+function rankPicks(list) {
+  const seen = new Set();
+  return list.filter((l) => l.level === choice.level && (choice.kind === 'all' || l.k === choice.kind)).sort((a, b) => b.p - a.p)
+    .filter((l) => !seen.has(l.id) && seen.add(l.id));
+}
 
 // Points attendus : la ligne des bookmakers quand elle existe (mon calcul ne fait pas mieux), sinon l'attaque et la défense des deux équipes.
-function expected(g, m) {
+function expected(g, league, [a, b]) {
   if (g.line) return { total: g.line, away: (g.line + g.spread) / 2, home: (g.line - g.spread) / 2, book: true };
-  const mu = leagueMean(m.league, 'own', 'pts');
+  const mu = leagueMean(league, 'own', 'pts');
   const form = (list, get) => { let sum = 10 * mu, weight = 10; list.forEach((r, i) => { const w = 0.5 ** ((list.length - 1 - i) / 8); sum += w * get(r); weight += w; }); return sum / weight; };
-  const [a, b] = m.results, us = (r) => r.us, them = (r) => r.them;
+  const us = (r) => r.us, them = (r) => r.them;
   const away = form(a, us) + form(b, them) - mu, home = form(b, us) + form(a, them) - mu;
   return { total: away + home, away, home, book: false };
 }
 const above = (center, sd, n) => { // P(points >= n), loi normale
   const z = Math.abs((n - 0.5 - center) / sd) / Math.SQRT2, t = 1 / (1 + 0.3275911 * z);
-  const tail = (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z)) / 2;
-  return n - 0.5 >= center ? tail : 1 - tail;
+  const end = (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z)) / 2;
+  return n - 0.5 >= center ? end : 1 - end;
 };
 
-const percent = (v) => `${Math.min(99, Math.max(1, Math.round(v * 100)))} %`;
-const surname = (name) => name.split(' ').slice(1).join(' ') || name;
 const several = (t) => /s$/.test(t.name); // les Knicks, le Heat
 const nth = (n) => (n === 1 ? 'le' : `${n}e`);
-const choice = { total: 'both', kind: 'all', level: 0.8, more: false };
-const pick = (k, v) => () => { choice[k] = v; if (k !== 'more') choice.more = false; redraw(); };
+const choice = { total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0 };
+const pick = (k, v) => () => { choice[k] = v; if (k !== 'shown') choice.shown = 0; redraw(); };
 
-function totalCard(g, m) {
-  const e = expected(g, m), center = { both: e.total, away: e.away, home: e.home }[choice.total], sd = choice.total === 'both' ? 18 : 11.5;
-  const mid = Math.round(center / 5) * 5, marks = [-20, -15, -10, -5, 0, 5, 10, 15, 20].map((d) => mid + d);
+function totalCard(g, m, results) {
+  const e = expected(g, m.league, results), center = { both: e.total, away: e.away, home: e.home }[choice.total], sd = choice.total === 'both' ? 18 : 11.5;
+  const mid = Math.round(center / 5) * 5, { dir } = choice;
+  const marks = new Set([-20, -15, -10, -5, 0, 5, 10, 15, 20].map((d) => mid + d));
+  if (e.book && choice.total === 'both') marks.add(dir === 'over' ? Math.ceil(e.total) : Math.floor(e.total));
   const over = (list) => { const ten = list.slice(-10); return `${ten.filter((r) => r.us + r.them > e.total).length}/${ten.length}`; };
-  const met = m.results[0].filter((r) => r.opp === g.home.id);
+  const met = results[0].filter((r) => r.opp === g.home.id);
   const team = (t, v) => h('div', { class: 'x-team' }, teamBadge(t.abbr), h('b', { class: 'num' }, String(Math.round(v))), h('small', null, t.name));
+  const who = choice.total === 'both' ? null : g[choice.total];
+  const rung = (n) => {
+    const c = dir === 'over' ? above(center, sd, n) : 1 - above(center, sd, n + 1);
+    const leg = { t: 'g', s: 'nba', who: choice.total, name: who ? `Points ${several(who) ? 'des' : 'du'} ${who.name}` : 'Total de points', color: (who || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir, p: c };
+    return h('button', { type: 'button', class: 'rung', 'data-k': `t-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${n} points ou ${dir === 'over' ? 'plus' : 'moins'}, ${percent(c)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
+      h('b', { class: 'num' }, `${n}${dir === 'over' ? '+' : '−'}`), h('small', null, percent(c)), track(c * 100));
+  };
   return h('section', { class: 'card stack' },
     h('h2', null, 'Points du match'),
     h('div', { class: 'x-score' }, team(g.away, e.away), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, e.total.toLocaleString('fr-FR', { maximumFractionDigits: e.book ? 1 : 0 }))), team(g.home, e.home)),
     seg('Points de', [['both', 'Les deux'], ['away', g.away.name], ['home', g.home.name]], choice.total, (v) => pick('total', v)()),
-    h('div', { class: 'scrollx ladder', 'data-rail': `x-${choice.total}` }, marks.map((n) => { const c = above(center, sd, n); return h('div', { class: 'rung' }, h('b', { class: 'num' }, `${n}+`), h('small', null, percent(c)), track(c * 100)); })),
-    h('dl', { class: 'x-facts' },
-      h('div', null, h('dt', null, `Plus de ${dec(e.total)} points, 10 derniers`), h('dd', null, `${g.away.name} ${over(m.results[0])}, ${g.home.name} ${over(m.results[1])}`)),
+    seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], dir, (v) => pick('dir', v)()),
+    h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque total', 'data-rail': `x-${choice.total}` }, [...marks].sort((a, b) => a - b).map(rung)),
+    results[0].length > 0 && h('dl', { class: 'x-facts' },
+      h('div', null, h('dt', null, `Plus de ${dec(e.total)} points, 10 derniers`), h('dd', null, `${g.away.name} ${over(results[0])}, ${g.home.name} ${over(results[1])}`)),
       met.length > 0 && h('div', null, h('dt', null, 'Déjà joué cette saison'), h('dd', null, met.map((r) => `${r.us}-${r.them}`).join(', ')))),
-    h('p', { class: 'note' }, e.book ? 'Basé sur la ligne des bookmakers. Pile sur cette ligne, c\'est du 50/50.' : 'Estimé avec les scores des deux équipes : pas encore de ligne des bookmakers.'));
+    h('p', { class: 'note' }, `${e.book ? 'Basé sur la ligne des bookmakers : pile dessus, c\'est du 50/50.' : 'Estimé avec les scores des deux équipes, pas encore de ligne des bookmakers.'} Touche un palier pour l'ajouter au ticket.`));
 }
 
-function absentCard(m) {
-  const names = (test) => m.out.flat().filter((p) => test(p.out)).sort((a, b) => b.mean.pts - a.mean.pts).map((p) => `${p.name} (${p.team}, ${dec(p.mean.pts)} pts)`);
-  const gone = names((o) => GONE.includes(o)), maybe = names((o) => !GONE.includes(o));
-  if (!gone.length && !maybe.length) return null;
-  return h('section', { class: 'card stack' }, h('h2', null, 'Absents et incertains'),
-    gone.length > 0 && h('p', { class: 'x-out' }, h('span', { class: 'tag' }, 'Absents'), gone.join(', ')),
-    maybe.length > 0 && h('p', { class: 'x-out' }, h('span', { class: 'tag' }, 'Incertains'), maybe.join(', ')));
+// Qui joue ? Chaque joueur se coche ou se décoche, et toutes les chances se recalculent.
+function absentCard(g, m) {
+  const flip = (p, gone) => { if (gone === GONE.includes(p.out)) flips.delete(p.id); else flips.set(p.id, gone); redraw(); };
+  const known = m.players.filter((p) => p.out || flips.has(p.id)).sort((a, b) => b.avg.pts - a.avg.pts);
+  const others = m.players.filter((p) => !known.includes(p)).sort((a, b) => a.side - b.side || b.avg.pts - a.avg.pts);
+  // Matchs du joueur avec cette équipe, joués avec ou sans l'absent.
+  const helped = (q) => mates(m, q).filter((p) => !absent(p)).map((p) => {
+    const here = p.games.filter((x) => m.players.some((r) => r.side === p.side && r.id !== p.id && r.id !== q.id && r.ids.has(x.id)));
+    const [wi, wo] = [here.filter((x) => q.ids.has(x.id)), here.filter((x) => !q.ids.has(x.id))].map((l) => ({ n: l.length, v: total(l.map((x) => x.pts)) / (l.length || 1) }));
+    return { p, wi, wo };
+  }).filter(({ wi, wo }) => wo.n >= 5 && wi.n >= 5 && wo.v - wi.v >= 2).sort((a, b) => (b.wo.v - b.wi.v) - (a.wo.v - a.wi.v)).slice(0, 2);
+  const row = (p) => {
+    const gone = absent(p), up = gone ? helped(p) : [];
+    return h('div', { class: 'who' }, avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, `${p.team} · ${dec(p.avg.pts)} pts${p.out ? ` · ${p.out}` : ''}`)),
+      h('button', { type: 'button', class: 'switch', role: 'switch', 'data-k': `who-${p.id}`, 'aria-checked': String(!gone), 'aria-label': `${p.name} joue`, onclick: () => flip(p, !gone) }, h('span', { 'aria-hidden': 'true' }, gone ? 'Absent' : 'Joue'), h('i')),
+      up.length > 0 && h('p', { class: 'who-up' }, `Sans ${tail(p.name)} : `, up.map(({ p: u, wi, wo }, i) => [i > 0 && ', ', h('b', null, tail(u.name)), ` ${dec(wo.v)} pts au lieu de ${dec(wi.v)} (${wo.n} matchs)`])));
+  };
+  const effect = [g.away, g.home].map((t, side) => {
+    const squad = m.players.filter((p) => p.side === side && regular(p) && !absent(p));
+    if (!squad.length || !m.players.some((p) => p.side === side && absent(p))) return null;
+    const gaps = squad.map((p) => missing(m, p, 'pts')), now = total(gaps.map((x) => x.now)) / gaps.length, past = total(gaps.map((x) => x.past)) / gaps.length;
+    const up = Math.round((now - past) * LINES.pts.lift);
+    return h('p', { class: 'x-hard' }, h('b', null, `${t.name} : `), up >= 1 || up <= -1 ? `${Math.round(now)} pts manquent ce soir, ${Math.round(past)} d'habitude. Environ ${up > 0 ? '+' : '−'}${Math.abs(up)} % de points pour les autres.` : 'ces absences sont déjà dans les moyennes des autres.');
+  });
+  return h('section', { class: 'card stack' }, h('h2', null, 'Qui joue ?'),
+    known.length > 0 ? h('div', { class: 'whos' }, known.map(row)) : h('p', { class: 'note' }, 'Aucun absent annoncé parmi les joueurs importants.'),
+    effect,
+    others.length > 0 && h('select', { class: 'soft', 'data-k': 'who-more', 'aria-label': 'Et si un autre joueur était absent ?', onchange: (e) => { const p = others.find((x) => x.id === e.target.value); if (p) flip(p, true); } },
+      h('option', { value: '', selected: true }, 'Et si un autre était absent ?'), others.map((p) => h('option', { value: p.id }, `${p.name} (${p.team})`))),
+    h('p', { class: 'note' }, `Coche ou décoche un joueur : les paris se recalculent.${m.players.some((p) => absent(p) && helped(p).length) ? ' Les écarts « sans » sont un constat : testés seuls, ils ne prédisent pas mieux. Le calcul utilise les points qui manquent à toute l\'équipe.' : ''}`));
 }
+
+const riskSeg = () => seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)());
+const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ...PICKS.map((k) => [k, STATS[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
+const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && l.out, ...sub].filter(Boolean).map((x) => x.replaceAll(' ', '\u00a0')).join('\u00a0· '), () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
 
 function oversCard(g, m, open) {
-  const foes = [g.home.id, g.away.id];
-  const factor = (p, k) => m.league[foes[p.side]].opp[k] / leagueMean(m.league, 'opp', k);
-  const kinds = choice.kind === 'all' ? Object.keys(LINES) : [choice.kind];
-  const lines = m.players.filter(regular).map((p) => kinds.map((k) => bestLine(p, k, choice.level, factor(p, k))).filter(Boolean).sort((a, b) => b.chance - a.chance)[0]).filter(Boolean).sort((a, b) => b.chance - a.chance);
-  const shown = choice.more ? lines : lines.slice(0, 6);
-  return h('section', { class: 'card stack' }, h('h2', null, 'Over les plus probables'),
-    seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()),
-    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ...Object.keys(LINES).map((k) => [k, STATS[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t))),
-    lines.length ? h('div', { class: 'picks' }, shown.map((l) => h('button', { type: 'button', class: 'item', onclick: () => open(l.p, l.k, l.n) }, avatar(l.p),
-      h('span', { class: 'txt' }, h('b', null, l.p.name), h('small', { class: 'x-bet' }, `${l.n}+ ${l.n > 1 ? STATS[l.k].many : STATS[l.k].one}`), h('small', null, `${l.p.out ? `${l.p.out} · ` : ''}${l.hits}/${l.p.games.length} cette saison`)),
-      h('span', { class: 'x-odds' }, h('b', { class: 'num' }, percent(l.chance)), h('small', null, `cote ${(1 / l.chance).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)), chevron())))
+  const lines = rankPicks(picksOf(g, m)), shown = lines.slice(0, choice.shown || 6);
+  return h('section', { class: 'card stack' }, h('h2', null, 'Over les plus probables'), riskSeg(), kindChips(),
+    lines.length ? h('div', { class: 'picks' }, shown.map((l) => pickLine(l, open, [`${l.hits}/${l.played} cette saison`])))
       : h('p', { class: 'empty' }, m.players.some(regular) ? 'Rien d\'assez probable avec ces réglages.' : 'Il faut au moins 8 matchs joués cette saison pour estimer.'),
-    lines.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'x-more', onclick: pick('more', true) }, `Voir les ${lines.length} joueurs`),
+    lines.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'x-more', onclick: pick('shown', 99) }, `Voir les ${lines.length} joueurs`),
     h('p', { class: 'note' }, 'La cote affichée est la cote juste : si un bookmaker propose moins, il paie moins que le risque.'));
 }
 
@@ -340,57 +438,146 @@ const PROFILES = { pts: ['Scoreurs', 'points'], tpm: ['Tireurs à 3 points', 'pa
 function profilesCard(g, m, open) {
   const block = (us, foe, side) => {
     const all = Object.keys(PROFILES).map((k) => ({ k, rank: rankOf(m.league, foe.id, 'opp', k) })).sort((a, b) => a.rank - b.rank);
-    const mean = (p, k) => p.games.reduce((a, x) => a + STATS[k].get(x), 0) / p.games.length;
+    const mean = (p, k) => total(p.games.map(STATS[k].get)) / p.games.length;
     const good = all.filter((x) => x.rank <= 8).slice(0, 3), hard = all.filter((x) => x.rank >= 23);
     return h('div', { class: 'x-block' }, h('div', { class: 'x-head' }, teamBadge(us.abbr), h('h3', null, `${us.name} face ${several(foe) ? 'aux' : 'au'} ${foe.name}`)),
       good.map(({ k, rank }) => h('div', { class: 'x-prof' }, h('b', null, PROFILES[k][0]),
         h('p', { class: 'note' }, `Les adversaires ${several(foe) ? 'des' : 'du'} ${foe.name} font ${dec(m.league[foe.id].opp[k])} ${PROFILES[k][1]} par match, ${nth(rank)} plus gros total des 30 équipes.`),
-        h('div', { class: 'x-names' }, m.players.filter((p) => p.side === side && regular(p) && mean(p, k) >= 0.8).sort((a, b) => mean(b, k) - mean(a, k)).slice(0, 3).map((p) => h('button', { type: 'button', class: 'chip', onclick: () => open(p, k, Math.max(1, Math.floor(mean(p, k)))) }, surname(p.name), h('b', { class: 'num' }, dec(mean(p, k)))))))),
+        h('div', { class: 'x-names' }, m.players.filter((p) => p.side === side && regular(p) && !absent(p) && mean(p, k) >= 0.8).sort((a, b) => mean(b, k) - mean(a, k)).slice(0, 3).map((p) => h('button', { type: 'button', class: 'chip', onclick: () => open(p, k, Math.max(1, Math.floor(mean(p, k)))) }, tail(p.name), h('b', { class: 'num' }, dec(mean(p, k)))))))),
       !good.length && h('p', { class: 'note' }, 'Aucun profil nettement avantagé : cette défense ne laisse pas de point faible clair.'),
       hard.length > 0 && h('p', { class: 'x-hard' }, h('b', null, 'Plus dur pour : '), hard.reverse().map((x) => PROFILES[x.k][0].toLowerCase()).join(', ')));
   };
   return h('section', { class: 'card stack' }, h('h2', null, 'Profils qui devraient ressortir'), block(g.away, g.home, 0), block(g.home, g.away, 1));
 }
 
-function duelCard(g, m) {
+function duelCard(g, m, results) {
   const rows = [['Points marqués', 'own', 'pts', 1], ['Points encaissés', 'opp', 'pts', -1], ['Rythme', 'own', 'pace', 0], ['Rebonds', 'own', 'reb', 1], ['Passes', 'own', 'ast', 1], ['3 points réussis', 'own', 'tpm', 1]];
   const side = (t, [, s, k, way]) => { const r = rankOf(m.league, t.id, s, k); return { v: m.league[t.id][s][k], rank: way < 0 ? 31 - r : r }; };
   const cell = (x, best) => h('div', { class: best ? 'best' : null }, h('b', { class: 'num' }, dec(x.v)), h('small', null, x.rank === 1 ? '1er' : `${x.rank}e`));
-  const form = (t, list) => h('div', { class: 'x-form' }, h('span', null, t.name), h('span', { class: 'beads' }, list.slice(-5).map((r) => h('i', { class: `bead ${r.us > r.them ? 'ok' : 'ko'}` }, r.us > r.them ? 'V' : 'D'))),
-    list.length > 0 && g.date - list.at(-1).date < 36 * 36e5 && h('span', { class: 'tag' }, 'A joué la veille'));
+  const form = (t, list) => list.length > 0 && h('div', { class: 'x-form' }, h('span', null, t.name), h('span', { class: 'beads' }, list.slice(-5).map((r) => h('i', { class: `bead ${r.us > r.them ? 'ok' : 'ko'}` }, r.us > r.them ? 'V' : 'D'))),
+    g.date - list.at(-1).date < 36 * 36e5 && h('span', { class: 'tag' }, 'A joué la veille'));
   return h('section', { class: 'card stack' }, h('h2', null, 'Face à face'),
     h('div', { class: 'duel' }, h('div', { class: 'd-top' }, teamBadge(g.away.abbr), h('span', null, 'par match, rang sur 30'), teamBadge(g.home.abbr)),
       rows.map((row) => { const a = side(g.away, row), b = side(g.home, row); return h('div', null, cell(a, row[3] && a.rank < b.rank), h('span', null, row[0]), cell(b, row[3] && b.rank < a.rank)); })),
-    form(g.away, m.results[0]), form(g.home, m.results[1]));
+    form(g.away, results[0]), form(g.home, results[1]));
 }
 
 function analysis(g, open) {
-  const box = live(`nba-match-${g.id}`, 6e5, () => loadMatch(g)), m = box.value;
+  const box = match(g), m = box.value;
+  const results = live(`nba-scores-${g.id}`, 36e5, () => Promise.all([g.away, g.home].map((t) => loadResults(t, g.date)))).value || [[], []];
   if (!m) return [box.error ? h('p', { class: 'empty' }, 'L\'analyse n\'a pas pu être chargée, réessaie dans un instant.') : [230, 380, 300].map((px) => h('div', { class: 'ghost', style: `height:${px}px` }))];
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
-    totalCard(g, m), absentCard(m), oversCard(g, m, open), profilesCard(g, m, open), duelCard(g, m),
-    h('p', { class: 'note' }, 'Les chances viennent des matchs du joueur cette saison (les récents comptent plus) et de la défense en face. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne tient pas compte des absents ni d\'un temps de jeu réduit. Même à 80 %, ça rate 1 fois sur 5.'),
+    totalCard(g, m, results), absentCard(g, m), oversCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
+    h('p', { class: 'note' }, 'Les chances viennent des matchs du joueur cette saison (les récents comptent plus), de la défense en face et des absents. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les minutes limitées. Même à 80 %, ça rate 1 fois sur 5.'),
   ].filter(Boolean);
 }
+
+// Depuis une feuille, on ouvre le joueur ; en revenant, on retrouve la feuille là où on l'avait laissée.
+const opener = (again) => (p, stat, n) => { S.again = ((top) => () => again(top))($('sheet-body').scrollTop); visit('nba', p, { stat, n, dir: 'over' }, String(CURRENT)); };
 
 let shownTab = 'analyse';
 function openGame(g, back = null) {
   shownTab = back?.tab || 'analyse';
-  if (!back) Object.assign(choice, { total: 'both', more: false });
-  // En revenant du joueur, on retrouve l'analyse là où on l'avait laissée.
-  const open = (p, stat, n) => { S.again = ((at) => () => openGame(g, at))({ tab: shownTab, top: $('sheet-body').scrollTop }); visit('nba', p, { stat, n, dir: 'over' }, p.mean && String(CURRENT)); };
-  openSheet(`${g.away.name} - ${g.home.name}`, () => {
+  if (!back) Object.assign(choice, { total: 'both', shown: 0 });
+  const open = opener((top) => openGame(g, { tab: shownTab, top }));
+  openSheet(matchName(g), () => {
     const tabs = seg('Voir', [['analyse', 'Analyse'], [g.away.id, g.away.name], [g.home.id, g.home.name]], shownTab, (v) => { shownTab = v; redraw(); $('sheet-body').scrollTop = 0; });
     if (shownTab === 'analyse') return [tabs, ...analysis(g, open).flat()];
     const team = [g.away, g.home].find((t) => t.id === shownTab);
-    const box = live(`nba-equipe-${team.id}`, 3e5, () => loadTeam(team));
+    const box = live(`nba-equipe-${team.id}`, 6e5, () => teamOf(team));
     const line = (p) => personRow({ ...p, s: 'nba' }, p.mean ? `${dec(p.mean.pts)} pts · ${dec(p.mean.reb)} reb · ${dec(p.mean.ast)} pas` : `${p.pos ? `${p.pos}, ` : ''}pas encore joué`,
       () => open(p, 'pts', Math.max(5, Math.floor((p.mean?.pts || 10) / 5) * 5)), p.out && h('span', { class: 'tag' }, p.out));
     return [tabs, box.value ? h('div', { class: 'list' }, box.value.map(line))
       : box.error ? h('p', { class: 'empty' }, 'L\'effectif n\'a pas pu être chargé, réessaie dans un instant.') : skeletonList(7)];
-  }, true);
+  }, { tall: true });
   if (back) $('sheet-body').scrollTop = back.top;
+}
+
+/* ---------- Meilleurs paris du jour, tous matchs confondus ---------- */
+const FRESH = 12e5;
+// Les paris sont gardés 20 minutes sur l'appareil : rouvrir l'appli ne recharge pas tout.
+function dayPicks() {
+  const games = (day().value || []).filter((g) => g.state === 'pre' && !g.note && g.date > Date.now());
+  const saved = store.get('jour', {}), keepers = {};
+  let busy = 0, failed = 0, changed = false;
+  const lists = games.map((g) => {
+    const old = saved[g.id], ready = stock.get(`nba-match-${g.id}`)?.value;
+    if (!ready && old && Date.now() - old.at < FRESH) { keepers[g.id] = old; return old.list; }
+    if (busy >= 2 && !ready) return null; // deux matchs à la fois, pour ne pas saturer la connexion
+    const box = match(g);
+    if (!box.value) {
+      if (box.busy) { busy += 1; return null; }
+      failed += 1;
+      return [];
+    }
+    const list = picksOf(g, box.value);
+    if (!flips.size && box.at) { keepers[g.id] = { at: box.at, list: list.map(({ u, ...l }) => l) }; if (old?.at !== box.at) changed = true; }
+    return list;
+  });
+  if (changed) store.set('jour', keepers);
+  return { games, failed, done: lists.filter(Boolean).length, list: lists.filter(Boolean).flat() };
+}
+const pickSub = (l) => [`${l.foe} ${hour(new Date(l.date))}`, `${l.hits}/${l.played}`];
+const waiting = (d, n) => [h('p', { class: 'note', role: 'status' }, `Analyse des matchs : ${d.done} sur ${d.games.length}`), track((100 * d.done) / d.games.length), skeletonList(n)];
+
+function daySection() {
+  if (!day().value) return null;
+  const d = dayPicks();
+  if (!d.games.length) return null;
+  const top = rankPicks(d.list).slice(0, 5);
+  const go = (p, stat, n) => visit('nba', p, { stat, n, dir: 'over' }, String(CURRENT));
+  return h('section', null, h('div', { class: 'line head-line' }, h('h2', null, 'Meilleurs paris du jour'), h('button', { type: 'button', class: 'link', 'data-k': 'day-all', onclick: () => openDay() }, 'Tout voir')),
+    h('div', { class: 'card stack' }, riskSeg(),
+      d.done < d.games.length ? waiting(d, 3)
+        : [top.length ? h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))) : h('p', { class: 'empty' }, choice.kind === 'all' ? 'Rien d\'assez probable à ce niveau aujourd\'hui.' : `Rien en ${STATS[choice.kind].chip.toLowerCase()} à ce niveau.`),
+          h('p', { class: 'note' }, 'Touche + pour ajouter au ticket. Le pourcentage est la chance estimée, la cote est la cote juste.')]));
+}
+
+function openDay(top = null) {
+  if (top == null) Object.assign(choice, { game: 'all', kind: 'all', shown: 0 });
+  const open = opener((at) => openDay(at));
+  openSheet('Meilleurs paris du jour', () => {
+    const d = dayPicks();
+    const lines = rankPicks(d.list.filter((l) => choice.game === 'all' || l.gid === choice.game)), shown = lines.slice(0, choice.shown || 12);
+    return [riskSeg(), kindChips(),
+      d.games.length > 1 && h('select', { class: `soft ${choice.game === 'all' ? '' : 'on'}`, 'data-k': 'day-game', 'aria-label': 'Match', onchange: (e) => pick('game', e.target.value)() },
+        h('option', { value: 'all', selected: choice.game === 'all' }, 'Tous les matchs'), d.games.map((g) => h('option', { value: g.id, selected: choice.game === g.id }, `${matchName(g)}, ${hour(g.date)}`))),
+      ...(d.done < d.games.length ? waiting(d, 6) : [
+        lines.length ? h('div', { class: 'card' }, h('div', { class: 'picks flush' }, shown.map((l) => pickLine(l, open, pickSub(l))))) : h('p', { class: 'empty' }, 'Rien d\'assez probable avec ces réglages.'),
+        lines.length > shown.length && h('button', { type: 'button', class: 'more', 'data-k': 'day-more', onclick: pick('shown', 999) }, `Afficher les ${lines.length} paris`),
+        d.failed > 0 && h('p', { class: 'note' }, `${d.failed} match${d.failed > 1 ? 's n\'ont' : ' n\'a'} pas pu être analysé${d.failed > 1 ? 's' : ''}.`)]),
+      h('p', { class: 'note' }, 'En rejouant 48 jours de cette saison, les 10 premiers paris de la liste passaient à 88 % en Prudent, 77 % en Moyen et 64 % en Osé.')].filter(Boolean);
+  }, { tall: true });
+  if (top != null) $('sheet-body').scrollTop = top;
+}
+
+/* ---------- Pari sur le match du jour, depuis la fiche du joueur ou le ticket ---------- */
+const nextOf = (team) => day().value?.find((g) => g.state === 'pre' && !g.note && (g.home.id === team || g.away.id === team));
+function legFor(g, m, p, { stat, n, dir }) {
+  return legOf(g, p, stat, n, dir, LINES[stat] && regular(p) ? chanceOf(forecast(g, m, p, stat), n, dir) : null);
+}
+// Le score et les stats d'un match, en direct ou terminé.
+async function loadResult(gid) {
+  const data = await getJSON(`${SITE}/summary?event=${gid}`);
+  const c = data.header.competitions[0], { type, period, displayClock } = c.status;
+  const players = {};
+  for (const t of data.boxscore?.players || []) {
+    const { keys, athletes = [] } = t.statistics?.[0] || {};
+    for (const a of athletes) {
+      if (!a.stats?.length) continue;
+      const v = Object.fromEntries(keys.map((k, i) => [k, a.stats[i]])), num = (k) => Number.parseInt(v[k], 10) || 0;
+      const [fgm, fga, tpm, tpa, ftm, fta] = ['fieldGoalsMade-fieldGoalsAttempted', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', 'freeThrowsMade-freeThrowsAttempted'].flatMap((k) => (v[k] || '0-0').split('-').map(Number));
+      const line = { min: num('minutes'), pts: num('points'), reb: num('rebounds'), ast: num('assists'), stl: num('steals'), blk: num('blocks'), to: num('turnovers'), pf: num('fouls'), fgm, fga, tpm, tpa, ftm, fta };
+      if (Object.values(line).some(Boolean)) players[a.athlete.id] = line;
+    }
+  }
+  const score = (where) => Number(c.competitors.find((x) => x.homeAway === where)?.score) || 0;
+  const off = /POSTPONED|CANCELED|SUSPENDED/.test(type.name);
+  return {
+    state: off ? 'off' : type.completed ? 'post' : type.state === 'post' ? 'off' : type.state, home: score('home'), away: score('away'), players,
+    note: off ? 'Reporté' : type.name === 'STATUS_HALFTIME' ? 'Mi-temps' : type.state === 'in' ? `${period > 4 ? 'Prol.' : `QT${period}`} ${displayClock || ''}`.trim() : '',
+  };
 }
 
 let topStat = 'pts';
@@ -402,6 +589,7 @@ function nbaHome() {
       games.value && !games.value.length ? h('p', { class: 'note' }, 'Pas de match NBA aujourd\'hui.')
         : h('div', { class: 'scrollx rail', 'data-rail': 'jour' }, games.value ? games.value.map(gameCard) : [0, 1].map(() => h('div', { class: 'game ghost' })))));
   }
+  out.push(daySection());
   if (!tops.error || tops.value) {
     out.push(h('section', null, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(TOPS).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, STATS[k].chip))),
@@ -465,6 +653,25 @@ SPORTS.nba = {
     const box = live(`nba-suite-${p.id}`, 6e5, () => loadNext(p.id, p.team));
     return box.error ? null : box.value;
   },
+  // Le pari affiché, pour le match du jour : null s'il n'y a pas de match, undefined pendant le chargement.
+  offer(p, bet) {
+    const g = p.active && p.team && nextOf(p.team);
+    if (!g) return null;
+    const box = match(g), known = box.value?.players.find((x) => x.id === p.id);
+    if (!box.value && !box.error) return undefined;
+    return {
+      leg: known ? legFor(g, box.value, known, bet) : legOf(g, p, bet.stat, bet.n, bet.dir, null), gone: known ? absent(known) : GONE.includes(p.out),
+      text: `${dayWord(g.date)} ${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
+    };
+  },
+  // Recalcule un pari du ticket avec les dernières infos ; null si on ne peut pas (encore).
+  refresh(leg, load) {
+    const g = leg.t === 'p' && day().value?.find((x) => x.id === leg.gid);
+    const m = g && g.state === 'pre' && (load ? match(g) : stock.get(`nba-match-${g.id}`))?.value, p = m && m.players.find((x) => x.id === leg.id);
+    return p ? { ...legFor(g, m, p, { stat: leg.k, n: leg.n, dir: leg.dir }), gone: absent(p) } : null;
+  },
+  result: loadResult,
+  face,
   // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
   tonight(p) {
     const g = p?.team && day().value?.find((x) => x.state !== 'post' && (x.home.id === p.team || x.away.id === p.team));

@@ -1,6 +1,6 @@
 // Réseau d'abord, cache en secours : données fraîches en ligne, dernière version vue hors ligne.
-const CACHE = 'cotecote-v3';
-const SHELL = ['./', 'index.html', 'style.css', 'nba.js', 'tennis.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'cotecote-v4';
+const SHELL = ['./', 'index.html', 'style.css', 'nba.js', 'tennis.js', 'paris.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -28,6 +28,8 @@
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5.5 12.5l4.3 4.3 8.7-9.6"/></symbol>
+    <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 6.5h16v3.6a2 2 0 0 0 0 3.8v3.6H4v-3.6a2 2 0 0 0 0-3.8zM14 7v2M14 11v2M14 15v2"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.5M8 7l4-4 4 4M8 10.5H5.5v10h13v-10H16"/></symbol>
     <symbol id="logo" viewBox="0 0 34 20"><path class="c1" d="M14.7 5.3a6.6 6.6 0 1 0 0 9.4"/><path class="c2" d="M30.7 5.3a6.6 6.6 0 1 0 0 9.4"/></symbol>
   </svg>
@@ -41,6 +43,7 @@
         <button type="button" data-tab="suivis">Suivis</button>
         <button type="button" data-tab="nba">Basket</button>
         <button type="button" data-tab="tennis">Tennis</button>
+        <button type="button" data-tab="paris">Paris</button>
       </nav>
       <button type="button" class="field topfind" data-find><svg class="i" aria-hidden="true"><use href="#i-find"/></svg>Chercher un joueur</button>
     </div>
@@ -49,11 +52,13 @@
   <main class="wrap" id="main"></main>
   <footer class="wrap foot" id="foot"></footer>
 
+  <div id="ticket" class="ticket-slot" hidden></div>
   <nav class="tabbar" aria-label="Sections">
     <div class="tabs">
       <button type="button" data-tab="suivis"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg>Suivis</button>
       <button type="button" data-tab="nba"><svg class="i" aria-hidden="true"><use href="#i-nba"/></svg>Basket</button>
       <button type="button" data-tab="tennis"><svg class="i" aria-hidden="true"><use href="#i-tennis"/></svg>Tennis</button>
+      <button type="button" data-tab="paris"><svg class="i" aria-hidden="true"><use href="#i-ticket"/></svg>Paris</button>
     </div>
     <button type="button" class="findbtn" data-find aria-label="Chercher un joueur"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg></button>
   </nav>
@@ -71,12 +76,14 @@
   <dialog id="sheet" aria-labelledby="sheet-title">
     <div class="sheet-top" id="grab"><i class="grabber"></i><h2 id="sheet-title"></h2><button type="button" class="link strong" id="sheet-ok">OK</button></div>
     <div class="sheet-body" id="sheet-body"></div>
+    <div id="sheet-ticket" hidden></div>
   </dialog>
 
   <div id="toast" class="toast" role="status" hidden></div>
   <div id="tip" role="status" hidden></div>
   <script src="nba.js"></script>
   <script src="tennis.js"></script>
+  <script src="paris.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

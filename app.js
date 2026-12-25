@@ -5,6 +5,8 @@
 const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’`]/g, "'").trim();
 const dec = (v) => v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 // Moyenne affichable ; les matchs sans la stat (null) sont ignorés.
+const percent = (v) => `${Math.min(99, Math.max(1, Math.round(v * 100)))} %`;
+const cote = (c) => (1 / c).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // cote juste d'une chance
 function average(list, get) {
   const values = list.map(get).filter((v) => v != null);
   return values.length ? dec(values.reduce((a, b) => a + b, 0) / values.length) : '–';
@@ -45,7 +47,7 @@ function parseQuery(raw, key) {
 
 /* ---------- État ---------- */
 const MAX_N = 400;
-const TABS = { suivis: 'Suivis', nba: 'Basket', tennis: 'Tennis' };
+const TABS = { suivis: 'Suivis', nba: 'Basket', tennis: 'Tennis', paris: 'Paris' };
 const S = {
   root: 'nba', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
   bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null,
@@ -118,7 +120,7 @@ function goTab(root) {
   move('tab', () => {
     closeDialogs();
     Object.assign(S, { root, token: S.token + 1, player: null, error: null, busy: false, editing: false, again: null });
-    if (root !== 'suivis') setSport(root);
+    if (SPORTS[root]) setSport(root);
     store.set('tab', root);
     render();
     scrollTo({ top: 0, behavior: 'instant' });
@@ -349,7 +351,15 @@ function redraw() {
   if (!S.player) { render(); return; }
   const next = S.player.name && nextView();
   main.querySelector('.hero .slot')?.replaceChildren(...(next ? [next] : []));
-  if (sheetView) swap($('sheet-body'), sheetView());
+  const deal = S.player.name && PARIS.offer();
+  main.querySelector('.offer-slot')?.replaceChildren(...(deal ? [deal] : []));
+  paintSheet();
+  PARIS.paintBar();
+}
+// La feuille ouverte se met à jour, sauf pendant que tu écris dedans.
+function paintSheet() {
+  if (!sheetView || document.activeElement?.matches('#sheet-body input[type="text"]')) return;
+  swap($('sheet-body'), sheetView());
 }
 
 /* ---------- Pièces communes ---------- */
@@ -390,14 +400,15 @@ function render() {
   $('back').hidden = !p;
   $('back').lastElementChild.textContent = TABS[S.root];
   document.title = name ? `${name} | CoteCote` : 'CoteCote';
-  const credits = !p && S.root === 'suivis' ? [] : sport().footer;
+  const credits = !p && !SPORTS[S.root] ? [] : sport().footer;
   $('foot').replaceChildren(...credits.map((x) => (Array.isArray(x) ? h('a', { href: x[1], target: '_blank', rel: 'noopener' }, x[0]) : x)));
-  swap(main, [p ? playerView() : S.root === 'suivis' ? followsView() : homeView()]);
+  swap(main, [p ? playerView() : S.root === 'suivis' ? followsView() : S.root === 'paris' ? PARIS.view() : homeView()]);
   setTitle();
   setSky();
   if (main.querySelector('.scroll')) drawChart(visible());
   if (p) animateResult(); else shownScore = null;
-  if (sheetView) swap($('sheet-body'), sheetView());
+  paintSheet();
+  PARIS.paintBar();
 }
 function setTitle() {
   const p = S.player, list = p?.name ? visible() : [];
@@ -636,6 +647,7 @@ function resultView(list) {
         h('span', { class: 'num' }, list.length ? [h('b', { 'data-to': rate }, String(rate)), '%'] : '–')),
       h('div', { class: 'tally' }, h('div', { class: 'big' }, h('span', { 'data-to': hits }, String(hits)), h('small', null, `/${list.length}`)),
         h('p', { class: 'label', role: 'status' }, [periodName(), ...filterNames()].join(', ')))),
+    h('div', { class: 'offer-slot' }, PARIS.offer()),
     recent.length > 0 && h('div', { class: 'form' },
       h('div', { class: 'line' }, h('h3', null, '10 derniers'), h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run, run.run === recent.length && S.data?.partial ? '+' : '')}`)),
       beads(recent.slice(-10), passes, st),
@@ -919,24 +931,36 @@ function careerView() {
 
 /* ---------- Feuille du bas ---------- */
 const sheet = $('sheet'), finder = $('finder'), grab = $('grab');
-let sheetView = null;
-function openSheet(title, view, tall = false) {
+let sheetView = null, sheetNow = null, sheetBack = null;
+// keep : la feuille s'ouvre par-dessus la précédente, et « Retour » y ramène.
+function openSheet(title, view, { tall = false, kind = '', keep = false } = {}) {
+  sheetBack = keep && sheet.open && sheetNow?.kind !== kind ? { ...sheetNow, top: $('sheet-body').scrollTop } : null;
+  sheetNow = { title, view, tall, kind };
   sheetView = view;
   sheet.classList.toggle('tall', tall);
+  sheet.dataset.kind = kind;
   $('sheet-title').textContent = title;
+  $('sheet-ok').textContent = sheetBack ? 'Retour' : 'OK';
   $('sheet-body').replaceChildren(...view());
   sheet.style.transform = '';
-  sheet.showModal();
+  if (!sheet.open) sheet.showModal();
   $('sheet-body').scrollTop = 0;
 }
 function closeDialogs() { [sheet, finder].forEach((d) => d.open && d.close()); }
-sheet.addEventListener('close', () => { sheetView = null; });
+sheet.addEventListener('close', () => { if (!sheet.open) { sheetView = null; sheetBack = null; } });
 [sheet, finder].forEach((d) => d.addEventListener('click', (e) => {
   if (e.target !== d) return; // clic sur le fond
   const r = d.getBoundingClientRect();
   if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close();
 }));
-$('sheet-ok').addEventListener('click', closeDialogs);
+$('sheet-ok').addEventListener('click', () => {
+  if (!sheetBack) { closeDialogs(); return; }
+  const { title, view, tall, kind, top } = sheetBack;
+  openSheet(title, view, { tall, kind });
+  $('sheet-body').scrollTop = top;
+});
+// Sur iPhone, toucher un bouton ne quitte pas le champ en cours de saisie : on le fait ici.
+sheet.addEventListener('click', (e) => { const el = document.activeElement; if (e.target.closest('button') && el?.matches('input[type="text"]')) el.blur(); }, true);
 // Glisser vers le bas pour fermer.
 let from = null;
 grab.addEventListener('pointerdown', (e) => { if (!wide.matches && !e.target.closest('button')) { from = e.clientY; grab.setPointerCapture(e.pointerId); } });
@@ -1058,7 +1082,7 @@ function fromHash() {
   const asked = q.get('s') || (id ? 'nba' : store.get('tab', follows().length ? 'suivis' : store.get('sport', 'nba')));
   if (!/^((atp|wta):[a-z0-9-]+|\d+)$/.test(id || '') || !Object.hasOwn(SPORTS, asked)) {
     Object.assign(S, { root: Object.hasOwn(TABS, asked) ? asked : 'nba', token: S.token + 1, player: null, error: null, busy: false });
-    if (S.root !== 'suivis') setSport(S.root);
+    if (SPORTS[S.root]) setSport(S.root);
     render();
     scrollTo({ top: S.rootY, behavior: 'instant' });
     const { again } = S; // on venait de la fiche d'un match : on la rouvre
@@ -1077,11 +1101,18 @@ history.scrollRestoration = 'manual';
 addEventListener('popstate', (e) => { if (e.hasUAVisualTransition) fromHash(); else move(S.player ? 'pop' : 'push', fromHash); });
 darkMode.addEventListener('change', render);
 // Scores en direct tant que l'écran est ouvert.
-setInterval(() => { if (!document.hidden && !S.player && S.root !== 'tennis' && !finder.open) SPORTS.nba.tick(); }, 45e3);
+const tick = () => {
+  if (document.hidden) return;
+  PARIS.refresh();
+  if (S.root !== 'tennis' && !finder.open) SPORTS.nba.tick();
+};
+setInterval(tick, 45e3);
+document.addEventListener('visibilitychange', tick); // au retour dans l'appli
 wide.addEventListener('change', render);
 let width = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; hideTip(); if (main.querySelector('.scroll')) drawChart(visible()); } });
 addEventListener('scroll', () => { hideTip(); document.body.classList.toggle('scrolled', scrollY > (S.player ? 150 : 72)); }, { passive: true });
 fromHash();
+PARIS.refresh();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* le site marche aussi sans mode hors ligne */ });
