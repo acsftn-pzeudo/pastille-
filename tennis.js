@@ -365,7 +365,7 @@ SPORTS.tennis = {
 
   // La saison la plus récente, sauf si elle vient à peine de commencer.
   defaultSeason: (seasons, data) => (data.crowded && seasons[1] ? seasons[1] : seasons[0]),
-  quickSeasons: (seasons) => seasons.slice(0, 2).reverse(),
+  quickSeasons: (seasons) => seasons.slice(0, 2),
   seasonName: String,
 
   filters: [

@@ -49,7 +49,7 @@ const TABS = { suivis: 'Suivis', nba: 'Basket', tennis: 'Tennis' };
 const S = {
   root: 'nba', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
   bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null,
-  editing: false, push: false, rootY: 0,
+  editing: false, push: false, rootY: 0, again: null,
 };
 const sport = () => SPORTS[S.sport];
 const stats = () => sport().stats;
@@ -117,7 +117,7 @@ function goTab(root) {
   if (S.root === root && !S.player) { closeDialogs(); scrollTo({ top: 0, behavior: calm.matches ? 'instant' : 'smooth' }); return; }
   move('tab', () => {
     closeDialogs();
-    Object.assign(S, { root, token: S.token + 1, player: null, error: null, busy: false, editing: false });
+    Object.assign(S, { root, token: S.token + 1, player: null, error: null, busy: false, editing: false, again: null });
     if (root !== 'suivis') setSport(root);
     store.set('tab', root);
     render();
@@ -920,8 +920,9 @@ function careerView() {
 /* ---------- Feuille du bas ---------- */
 const sheet = $('sheet'), finder = $('finder'), grab = $('grab');
 let sheetView = null;
-function openSheet(title, view) {
+function openSheet(title, view, tall = false) {
   sheetView = view;
+  sheet.classList.toggle('tall', tall);
   $('sheet-title').textContent = title;
   $('sheet-body').replaceChildren(...view());
   sheet.style.transform = '';
@@ -1060,6 +1061,9 @@ function fromHash() {
     if (S.root !== 'suivis') setSport(S.root);
     render();
     scrollTo({ top: S.rootY, behavior: 'instant' });
+    const { again } = S; // on venait de la fiche d'un match : on la rouvre
+    S.again = null;
+    again?.();
     return;
   }
   setSport(asked);
