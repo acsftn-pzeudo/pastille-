@@ -212,7 +212,7 @@ const PARIS = (() => {
   }
 
   const nameOf = (b) => (b.legs.length > 1 ? `Combiné, ${b.legs.length} paris` : b.legs[0].name);
-  const mark = (state, text) => h('i', { class: `bead ${{ true: 'ok', false: 'ko' }[state] || 'off'}` }, text);
+  const mark = (state, text) => h('i', { class: `bead ${{ true: 'ok', false: 'ko' }[state] || 'off'}`, 'data-roll': 'pop' }, text);
   // Ce qu'il reste à faire, en clair. Double-double : pas de seuil, on montre les stats qui comptent.
   const fixed = (l) => l.t === 'p' && SPORTS[l.s].stats[l.k].fixed;
   const totals = (x) => `${x.pts} pts, ${x.reb} reb, ${x.ast} pas`;
@@ -234,7 +234,7 @@ const PARIS = (() => {
     const bead = fixed(l) && f.v != null ? (f.ok ? '✓' : f.done ? '✗' : '…') : f.v != null ? String(f.v) : f.done ? '–' : '';
     const kids = [mark(f.ok === true ? 'true' : f.ok === false ? 'false' : '', bead),
       h('span', { class: 'txt' }, big && l.t !== 'm' ? [h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l))] : h('b', null, l.t === 'm' ? l.name : `${l.t !== 'p' || l.name.length + legText(l).length < 32 ? l.name : `${l.name[0]}.\u00a0${tail(l.name)}`}, ${legText(l).replaceAll(' ', '\u00a0')}`), f.live ? run(l, f, quiet) : text && h('small', null, text)),
-      f.live && f.p != null && !alone && h('b', { class: 'num b-now', 'aria-label': `Chance en direct ${percent(f.p)}` }, percent(f.p))];
+      f.live && f.p != null && !alone && h('b', { class: 'num b-now', 'data-roll': '', 'aria-label': `Chance en direct ${percent(f.p)}` }, percent(f.p))];
     if (!big || l.t !== 'p') return h('span', { class: 'b-leg' }, kids);
     const go = typeof big === 'function' ? () => big(l) : () => visit(l.s, { id: l.id, name: l.name, color: l.color, photo: SPORTS[l.s].face?.(l.id) }, { stat: l.k, n: l.n, dir: l.dir });
     return h('button', { type: 'button', class: 'b-leg', 'data-k': `leg-${slot(l)}`, onclick: go }, kids, chevron());
@@ -248,7 +248,7 @@ const PARIS = (() => {
     if (!going) return h('span', { class: 'b-word' }, WORDS.open);
     if (p === 0) return h('span', { class: 'b-word bad' }, h('b', null, 'Raté'));
     if (p === 1) return h('span', { class: 'b-word good' }, h('b', null, 'C\'est passé'));
-    return h('span', { class: 'b-word' }, p == null ? h('span', { class: 'onair' }, 'En direct') : [h('b', { class: 'num strong' }, percent(p)), ' en direct']);
+    return h('span', { class: 'b-word' }, p == null ? h('span', { class: 'onair' }, 'En direct') : [h('b', { class: 'num strong', 'data-roll': '' }, percent(p)), ' en direct']);
   }
   function betCard(b) {
     const st = status(b), manual = b.legs.some((l) => l.t === 'm');
@@ -261,7 +261,14 @@ const PARIS = (() => {
         DONE.includes(st) && h('span', null, new Date(endOf(b)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })), b.p != null && h('span', null, `Estimé ${percent(b.p)}`)));
   }
   const running = () => bets().filter((b) => status(b) === 'open' && b.legs.some((l) => follow(l).live));
-  const group = (title, list, more) => list.length > 0 && h('section', { 'data-k': title }, h('h2', null, title), h('div', { class: 'bets' }, list.map(betCard)), more);
+  function removeBet(id) {
+    const all = bets();
+    closeDialogs();
+    saveBets(all.filter((x) => x.id !== id));
+    render();
+    toast('Pari supprimé', 'Annuler', () => { saveBets(all); render(); });
+  }
+  const group = (title, list, more) => list.length > 0 && h('section', { 'data-k': title }, h('h2', null, title), h('div', { class: 'bets' }, list.map((b) => swipe(`sw-${b.id}`, betCard(b), `Supprimer le pari ${nameOf(b)}`, () => removeBet(b.id)))), more);
   const now = () => group('Mes paris en direct', running()); // en haut de Basket et des Suivis
   const on = (gid) => group('Mes paris sur ce match', bets().filter((b) => b.legs.some((l) => l.gid === gid)));
 
@@ -278,7 +285,6 @@ const PARIS = (() => {
       const b = bets().find((x) => x.id === id);
       if (!b) return [h('p', { class: 'empty' }, 'Pari supprimé.')];
       const put = (key, min) => (e) => { const v = number(e.target.value); if (v > min) edit(id, { [key]: Math.round(v * 100) / 100, ...(key === 'odds' && status(b) === 'fix' ? { fixed: true } : {}) }); else { e.target.value = show(b[key]); toast('Valeur non valable'); } };
-      const drop = () => { const all = bets(); closeDialogs(); saveBets(all.filter((x) => x.id !== id)); render(); toast('Pari supprimé', 'Annuler', () => { saveBets(all); render(); }); };
       const auto = b.legs.some((l) => l.t === 'm') ? 'En cours' : 'Auto';
       return [
         h('div', { class: 'card b-detail' }, b.legs.map((l, i) => legLine(l, true, i > 0 && b.legs[i - 1].gid === l.gid))),
@@ -287,7 +293,7 @@ const PARIS = (() => {
           status(b) === 'fix' && h('p', { class: 'note' }, 'Un joueur du combiné n\'a pas joué. Ton bookmaker a baissé la cote : recopie la nouvelle ici.'),
           h('div', { class: 'stack tight' }, h('h3', null, 'Résultat'), seg('Résultat', [['', auto], ['won', 'Gagné'], ['lost', 'Perdu'], ['void', 'Remboursé']], b.force || '', (v) => edit(id, { force: v || null }), 'small')),
           auto === 'Auto' && h('p', { class: 'note' }, 'En Auto, le site valide tout seul à la fin du match.')),
-        h('button', { type: 'button', class: 'link bad', onclick: drop }, 'Supprimer ce pari')];
+        h('button', { type: 'button', class: 'link bad', onclick: () => removeBet(id) }, 'Supprimer ce pari')];
     }, { kind: 'bet', keep: true });
   }
 

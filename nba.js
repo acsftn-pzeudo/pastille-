@@ -155,8 +155,10 @@ function played({ period, displayClock }) {
   return (period <= 4 ? period * 720 : 2880 + (period - 4) * 300) - (Number(m) * 60 + Number(s));
 }
 
-async function loadDay() {
-  const data = await getJSON(`${SITE}/scoreboard`);
+// La journée NBA suit l'heure de New York et change à 4 h là-bas (10 h à Paris), une fois les matchs de la nuit finis.
+const dayCode = (off = 0) => new Date(Date.now() - 144e5 + off * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+async function loadDay(code = dayCode()) {
+  const data = await getJSON(`${SITE}/scoreboard?dates=${code.replaceAll('-', '')}`);
   return (data.events || []).map((e) => {
     const side = (where) => {
       const c = e.competitions[0].competitors.find((x) => x.homeAway === where);
@@ -173,8 +175,15 @@ async function loadDay() {
 const day = () => {
   const old = stock.get('nba-jour')?.value;
   const hot = !old || old.some((g) => g.state === 'in' || (g.state === 'pre' && !g.note && g.date - Date.now() < 3e5));
-  return live('nba-jour', hot ? 25e3 : 3e5, loadDay);
+  return live('nba-jour', hot ? 25e3 : 3e5, () => loadDay());
 };
+// Un autre jour que celui en cours : off = -1 pour la veille, 1 pour le lendemain.
+function dayAt(off) {
+  if (!off) return day();
+  const code = dayCode(off), old = stock.get(`nba-jour-${code}`)?.value;
+  return live(`nba-jour-${code}`, old?.some((g) => g.state === 'in') ? 25e3 : off < 0 ? 36e5 : 6e5, () => loadDay(code));
+}
+const findGame = (gid) => { for (const [k, box] of stock) { const g = k.startsWith('nba-jour') && box.value?.find((x) => x.id === gid); if (g) return g; } return null; };
 
 const TOPS = { pts: ['offensive', 'avgPoints'], reb: ['general', 'avgRebounds'], ast: ['offensive', 'avgAssists'], tpm: ['offensive', 'avgThreePointFieldGoalsMade'], stl: ['defensive', 'avgSteals'], blk: ['defensive', 'avgBlocks'] };
 async function loadTops(k) {
@@ -204,13 +213,17 @@ async function loadTeam(team) {
 const logoImg = (abbr, dark) => h('img', { alt: '', src: teamLogo(abbr, dark), onerror: (e) => e.target.remove() });
 const teamBadge = (abbr, dark = darkMode.matches) => h('span', { class: 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, dark));
 
-function gameCard(g) {
-  const side = (t) => h('span', { class: 'g-side' }, teamBadge(t.abbr, true), h('b', null, t.name), h('small', null, t.record));
-  const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), h('small', null, dayWord(g.date))]
-    : [g.state !== 'pre' && h('b', { class: 'num' }, `${g.away.score} - ${g.home.score}`), h('small', { class: g.state === 'in' ? 'onair' : null }, g.note)];
-  return h('button', { type: 'button', class: 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
+let shownDay = 0; // jour affiché à l'accueil, 0 = aujourd'hui
+// mini : deux par ligne, pour les journées chargées.
+function gameCard(g, mini = false) {
+  const side = (t) => h('span', { class: 'g-side' }, teamBadge(t.abbr, true), h('b', null, mini ? t.abbr : t.name), !mini && h('small', null, t.record));
+  const pts = (t) => h('span', { 'data-roll': '' }, String(t.score));
+  const night = g.date.getHours() < 8, when = !shownDay ? dayWord(g.date) : !night ? '' : mini ? 'nuit' : 'Dans la nuit'; // un autre jour : il est déjà dans le titre
+  const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), when && h('small', null, when)]
+    : [g.state !== 'pre' && h('b', { class: 'num' }, pts(g.away), ' - ', pts(g.home)), h('small', { class: g.state === 'in' ? 'onair' : null }, g.note)];
+  return h('button', { type: 'button', class: mini ? 'game mini' : 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
     'aria-label': `${g.away.name} chez ${g.home.name}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}` : `${g.away.score} à ${g.home.score}, ${g.note}`}`, onclick: () => openGame(g) },
-  side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home), h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
+  side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home), !mini && h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
 }
 
 /* ---------- Analyse d'un match ---------- */
@@ -505,7 +518,7 @@ function board(g, r, lost) {
   const score = (where) => (r ? r[where] : g[where].score);
   const lead = Math.sign(score('away') - score('home'));
   const team = (t, where) => h('div', { class: 'bd-team' }, teamBadge(t.abbr, true), h('b', null, t.name), h('small', { class: 'num' }, t.record));
-  const points = (where, way) => h('b', { class: `bd-num num ${now.state === 'post' && lead === -way ? 'dim' : ''}` }, String(score(where)));
+  const points = (where, way) => h('b', { class: `bd-num num ${now.state === 'post' && lead === -way ? 'dim' : ''}`, 'data-roll': '' }, String(score(where)));
   const favorite = g.spread < 0 ? g.home : g.away;
   const win = r?.win != null && now.state === 'in' ? Math.round((1 - r.win) * 100) : null;
   return h('header', { class: 'board', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}` },
@@ -554,7 +567,8 @@ function tipsCard(g, open) {
   const list = picksNow(g, box).filter((l) => l.level === choice.level).sort((a, b) => b.p - a.p).filter((l) => !seen.has(l.id) && seen.add(l.id)).slice(0, 6);
   const state = list.map(PARIS.follow), out = state.filter((f) => f.done && f.ok == null).length;
   return h('section', { class: 'card stack', 'data-k': 'tips' }, h('div', { class: 'line' }, h('h2', null, 'Paris proposés par le site'), list.length > 0 && h('b', { class: 'num' }, `${state.filter((f) => f.ok).length}/${list.length - out}`)),
-    riskSeg(), list.length ? h('div', { class: 'b-detail' }, list.map((l) => PARIS.legLine(l, () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n), true))) : h('p', { class: 'empty' }, 'Rien n\'était assez probable à ce niveau.'));
+    riskSeg(), list.length ? h('div', { class: 'b-detail' }, list.map((l) => PARIS.legLine(l, () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n), true))) : h('p', { class: 'empty' }, 'Rien n\'était assez probable à ce niveau.'),
+    g.state === 'post' && h('p', { class: 'note' }, 'Calculés avec les matchs joués avant celui-ci.'));
 }
 function boxTab(g, r, side, open) {
   const list = roster(r, side).sort((a, b) => b.pts - a.pts || b.min - a.min);
@@ -566,7 +580,7 @@ function boxTab(g, r, side, open) {
 
 let shownTab = 'analyse';
 function openGame(from, back = null) {
-  const fresh = () => day().value?.find((x) => x.id === from.id) || from;
+  const fresh = () => { day(); return findGame(from.id) || from; };
   shownTab = back?.tab || (began(fresh()) ? 'match' : 'analyse');
   if (!back) Object.assign(choice, { total: 'both', shown: 0 });
   const open = opener((top) => openGame(from, { tab: shownTab, top }));
@@ -721,17 +735,32 @@ function chanceNow(leg, r) {
   return over ? c : 1 - c;
 }
 
+// La semaine, comme dans un calendrier : deux jours en arrière, quatre en avant.
+let allGames = false;
+const DAYS = [-2, -1, 0, 1, 2, 3, 4];
+const dateOf = (off) => { const [y, m, d] = dayCode(off).split('-').map(Number); return new Date(y, m - 1, d); };
+const weekStrip = () => h('div', { class: 'seg week', role: 'group', 'aria-label': 'Jour', 'data-k': 'week', style: `--n:${DAYS.length};--i:${DAYS.indexOf(shownDay)}` }, h('i', { class: 'thumb' }), DAYS.map((off) => {
+  const d = dateOf(off);
+  return h('button', { type: 'button', class: off ? null : 'today', 'data-k': `day${off}`, 'aria-pressed': String(off === shownDay), 'aria-label': d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), onclick: () => { shownDay = off; allGames = false; render(); } },
+    h('small', null, d.toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)), h('b', { class: 'num' }, String(d.getDate())));
+}));
+function gamesSection() {
+  const { value, error } = dayAt(shownDay), turn = { in: 0, pre: 1, post: 2 }; // les matchs en cours d'abord
+  const list = [...(value || [])].sort((a, b) => turn[a.state] - turn[b.state] || a.date - b.date), many = list.length > 5;
+  const word = dateOf(shownDay).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' });
+  return h('section', { 'data-k': 'jour' }, h('h2', null, shownDay ? `Matchs du ${word}` : 'Matchs du jour'), weekStrip(),
+    !value ? (error ? h('p', { class: 'note' }, 'Les matchs n\'ont pas pu être chargés, nouvel essai dans un instant.') : h('div', { class: 'scrollx rail', 'data-k': 'wait' }, [0, 1].map(() => h('div', { class: 'game ghost' }))))
+      : !list.length ? h('div', { class: 'card empty none' }, shownDay ? 'Pas de match NBA ce jour-là.' : 'Pas de match NBA aujourd\'hui.')
+        : many ? h('div', { class: allGames ? 'minis' : 'minis few', 'data-k': `minis${shownDay}` }, list.map((g) => gameCard(g, true)))
+          : h('div', { class: 'scrollx rail', 'data-rail': `jour${shownDay}` }, list.map((g) => gameCard(g))),
+    many && !allGames && list.length > 6 && h('button', { type: 'button', class: 'more all-games', 'data-k': 'all-games', onclick: () => { allGames = true; render(); } }, `Voir les ${list.length} matchs`),
+    shownDay > 0 && list.length > 0 && h('p', { class: 'note' }, 'Ouvre un match pour voir son analyse et les paris les plus probables.'));
+}
+
 let topStat = 'pts';
 function nbaHome() {
-  const games = day(), tops = live(`nba-top-${topStat}`, 36e5, () => loadTops(topStat));
-  const out = [PARIS.now()];
-  const turn = { in: 0, pre: 1, post: 2 }; // les matchs en cours d'abord
-  if (!games.error || games.value) {
-    out.push(h('section', { 'data-k': 'jour' }, h('h2', null, 'Matchs du jour'),
-      games.value && !games.value.length ? h('p', { class: 'note' }, 'Pas de match NBA aujourd\'hui.')
-        : h('div', { class: 'scrollx rail', 'data-rail': 'jour' }, games.value ? [...games.value].sort((a, b) => turn[a.state] - turn[b.state]).map(gameCard) : [0, 1].map(() => h('div', { class: 'game ghost' })))));
-  }
-  out.push(daySection());
+  const tops = live(`nba-top-${topStat}`, 36e5, () => loadTops(topStat));
+  const out = [PARIS.now(), gamesSection(), daySection()];
   if (!tops.error || tops.value) {
     out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(TOPS).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, STATS[k].chip))),
@@ -813,13 +842,15 @@ SPORTS.nba = {
   },
   // Recalcule un pari du ticket avec les dernières infos ; null si on ne peut pas (encore).
   refresh(leg, load) {
-    const g = leg.t === 'p' && day().value?.find((x) => x.id === leg.gid);
+    const g = leg.t === 'p' && (day(), findGame(leg.gid));
     const m = g && g.state === 'pre' && (load ? match(g) : stock.get(`nba-match-${g.id}`))?.value, p = m && m.players.find((x) => x.id === leg.id);
     return p ? { ...legFor(g, m, p, { stat: leg.k, n: leg.n, dir: leg.dir }), gone: absent(p) } : null;
   },
   watch,
   peek,
-  started: (gid) => Boolean(stock.get('nba-jour')?.value?.some((g) => g.id === gid && began(g))),
+  started: (gid) => { const g = findGame(gid); return Boolean(g && began(g)); },
+  stars: () => live('nba-top-pts', 36e5, () => loadTops('pts')).value?.slice(0, 10).map((p) => ({ ...p, bet: { stat: 'pts', n: Math.floor(p.value), dir: 'over' } })),
+  starsTitle: 'Meilleurs marqueurs',
   recentsAt: 3, // les matchs et les paris du jour passent avant « Vus récemment »
   chanceNow,
   face,

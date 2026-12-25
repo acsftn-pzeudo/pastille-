@@ -294,13 +294,19 @@ function tennisHome() {
   const { value, error } = live('tennis-top', 1e9, () => local('top.json'));
   if (error && !value) return [];
   const list = value?.[topTour];
-  return [h('section', null, h('h2', null, `Top 12 à Roland-Garros ${list?.year || 2026}`),
+  return [h('section', null, h('h2', null, `Classement à Roland-Garros ${list?.year || 2026}`),
     seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], topTour, (v) => { topTour = v; render(); }, 'plain'),
-    h('div', { class: 'scrollx rail', 'data-rail': `top-${topTour}` }, list ? list.rows.map(([id, rank, name, country, won, lost, aces, photo]) => {
-      const p = { id: `${topTour}:${id}`, name, color: tourColor(topTour), photo, team: `${topTour.toUpperCase()} · ${country}` };
-      return tile(p, `${rank}`, `${won} V, ${lost} D${aces == null ? '' : ` · ${dec(aces)} aces`}`, () => visit('tennis', p, { stat: 'win', n: 1, dir: 'over' }), rank === 1 ? (p.id.startsWith('wta') ? 're' : 'er') : 'e');
-    }) : [0, 1, 2].map(() => h('div', { class: 'tile ghost' }))))];
+    h('div', { class: 'podium', 'data-k': `podium-${topTour}` }, list ? list.rows.slice(0, 3).map((row) => {
+      const [, rank,,, won, lost] = row, p = ranked(topTour, row);
+      return tile(p, `${rank}`, `${won} V, ${lost} D`, () => go(p), rank === 1 ? (topTour === 'wta' ? 're' : 'er') : 'e');
+    }) : [0, 1, 2].map(() => h('div', { class: 'tile ghost' }))),
+    list && h('div', { class: 'list ranks', 'data-k': `ranks-${topTour}` }, list.rows.slice(3).map((row) => {
+      const [, rank,,, won, lost, aces] = row, p = ranked(topTour, row);
+      return h('button', { type: 'button', class: 'item', 'data-k': p.id, onclick: () => go(p) }, h('b', { class: 'rank num' }, String(rank)), avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, `${won} V, ${lost} D${aces == null ? '' : ` · ${dec(aces)} aces`}`, aces != null && h('span', { class: 'per' }, ' par match'))), chevron());
+    })))];
 }
+const go = (p) => visit('tennis', p, { stat: 'win', n: 1, dir: 'over' });
+const ranked = (tour, [id,, name, country,,,, src]) => ({ id: `${tour}:${id}`, name, color: tourColor(tour), photo: src, team: `${tour.toUpperCase()} · ${country}` });
 const surfaceBadge = (g) => h('span', { class: `crest court s-${g.surface === '?' ? 'x' : g.surface}`, title: SURFACES[g.surface] || '' }, g.round);
 
 const tourColor = (tour) => (tour === 'atp' ? '12406b' : '5a2a78');
@@ -331,6 +337,8 @@ SPORTS.tennis = {
   footer: ['Archive : ', ['Jeff Sackmann / Tennis Abstract', 'https://www.tennisabstract.com/'], ' via ', ['OpenTennisData', 'https://github.com/OpenTennisData/opentennisdata'], ', licence ', ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/'], ', données adaptées. Tableaux principaux en simple, forfaits exclus. Stats de service depuis 1991 (ATP) et surtout depuis 2016 (WTA).'],
   noData: (name) => `Aucun match trouvé pour ${name}.`,
   home: tennisHome,
+  stars: () => { const top = live('tennis-top', 1e9, () => local('top.json')).value; return top && ['atp', 'wta'].flatMap((t) => top[t].rows.slice(0, 5).map((row) => ({ ...ranked(t, row), bet: { stat: 'win', n: 1, dir: 'over' } }))); },
+  starsTitle: 'Les mieux classés',
   badge: surfaceBadge,
   update: { title: 'Résultats tennis', status, view: updateView, open: () => { feedback = ''; } },
 
