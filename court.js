@@ -189,7 +189,10 @@ function tips() {
     for (const [i, [e, m]] of list.entries()) { out.push(...tipsOf(e, m)); if (i % 6 === 5) await new Promise((r) => { setTimeout(r); }); }
     return out;
   });
-  const seen = new Set(), top = (box.value || []).filter((l) => l.level === view.level).sort((a, b) => b.p - a.p).filter((l) => !seen.has(l.gid) && seen.add(l.gid)), shown = top.slice(0, view.tips ? 40 : 5);
+  const perMatch = (level) => { const seen = new Set(); return (box.value || []).filter((l) => l.level === level).sort((a, b) => b.p - a.p).filter((l) => !seen.has(l.gid) && seen.add(l.gid)); };
+  // Au bilan : seulement ce que le score permet de vérifier (pas les aces).
+  if (box.value && !view.off) BILAN.keep(`tennis-${view.tour}`, CIRCUIT.localDay(0).toLocaleDateString('en-CA'), Object.fromEntries(Object.keys(CEILING).map((x) => [x, perMatch(Number(x)).filter((l) => !inBet.blind(l.k))])), CIRCUIT.day(view.tour, 0).value.every((e) => e.m.every((m) => m.st === 'pre')));
+  const top = perMatch(view.level), shown = top.slice(0, view.tips ? 40 : 5);
   return h('section', { 'data-k': 'tennis-tips' }, h('h2', null, view.off ? 'Paris les plus probables' : 'Meilleurs paris du jour'), h('div', { class: 'card stack' }, riskSeg(),
     !box.value ? skeletonList(3) : shown.length ? h('div', { class: 'picks' }, shown.map((l) => { const hit = find(l.gid); return PARIS.row(l, `${l.match}, ${hit?.m.sure ? hour(new Date(l.date)) : 'heure à venir'}`, () => hit && open(hit.e, hit.m)); })) : h('p', { class: 'empty' }, 'Rien d\'assez probable à ce niveau.')),
     top.length > shown.length && h('button', { type: 'button', class: 'more', 'data-k': 'tips-more', onclick: () => { view.tips = true; render(); } }, `Afficher les ${top.length} paris`));
@@ -295,5 +298,5 @@ function cards(e, m, [a, b]) {
   ];
 }
 
-return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now(), day(), tips(), ranks(fallback)], tour: () => view.tour, inBet, forget };
+return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now(), day(), tips(), BILAN.card(`tennis-${view.tour}`, view.level, 'tennis'), ranks(fallback)], tour: () => view.tour, inBet, forget };
 })();

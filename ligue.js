@@ -316,8 +316,8 @@ function picksNow(g, box) {
 const choice = { total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0 };
 const pick = (k, v) => () => { choice[k] = v; if (k !== 'shown') choice.shown = 0; redraw(); };
 // Le meilleur pari de chaque joueur, du plus probable au moins probable.
-function rankPicks(list, kind = choice.kind) {
-  const seen = new Set(), level = kind === C.solo ? 'solo' : choice.level;
+function rankPicks(list, kind = choice.kind, level = kind === C.solo ? 'solo' : choice.level) {
+  const seen = new Set();
   return list.filter((l) => l.level === level && (kind === 'all' || l.k === kind)).sort((a, b) => b.p - a.p)
     .filter((l) => !seen.has(l.id) && seen.add(l.id));
 }
@@ -552,6 +552,7 @@ function daySection() {
   const d = dayPicks();
   if (!d.games.length) return null;
   const top = rankPicks(d.list, 'all').slice(0, 5);
+  if (d.done === d.games.length && !d.failed && !flips.size) BILAN.keep(key, codeOf(d.games[0].date), Object.fromEntries(Object.keys(CEILING).map((x) => [x, rankPicks(d.list, 'all', Number(x)).slice(0, 5)])), soon().every((g) => g.state === 'pre'));
   return h('section', { 'data-k': 'propositions' }, h('div', { class: 'line head-line' }, h('h2', null, dayTitle()), allLink('all')),
     h('div', { class: 'card stack' }, seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()),
       d.done < d.games.length ? waiting(d, 3)
@@ -650,7 +651,7 @@ let topStat = null;
 function home() {
   topStat ||= Object.keys(C.tops)[0];
   const box = tops(topStat);
-  const out = [PARIS.now(), gamesSection(), daySection(), ...(C.solo ? [soloSection()] : [])];
+  const out = [PARIS.now(), gamesSection(), daySection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
   if (!box.error || box.value) {
     out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(C.tops).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, C.stats[k].chip))),
@@ -740,7 +741,7 @@ SPORTS[key] = {
   peek,
   started: (gid) => { const g = findGame(gid); return Boolean(g && began(g)); },
   stars: () => { const k = Object.keys(C.tops)[0]; return tops(k).value?.slice(0, 10).map((p) => ({ ...p, bet: C.topBet(k, p) })); },
-  recentsAt: C.solo ? 4 : 3, // les matchs et les paris du jour passent avant « Vus récemment »
+  recentsAt: C.solo ? 5 : 4, // les matchs et les paris du jour passent avant « Vus récemment »
   face,
   // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
   tonight(p) {

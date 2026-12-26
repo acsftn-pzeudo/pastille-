@@ -483,6 +483,7 @@ td .mark { min-width: 34px; height: 34px; font-size: 15px; }
 .season > b { width: 72px; flex: none; }
 .season .track { flex: 1; }
 .season .rate { width: 48px; text-align: right; color: var(--ink-2); font-size: 15px; }
+.item > .val { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 .season .val { min-width: 74px; text-align: right; font-weight: 700; }
 .season.total b { font-weight: 700; }
 .tablebox { overflow-x: auto; background: var(--card); border-radius: 18px; padding: 6px 12px; }
