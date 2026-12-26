@@ -108,8 +108,8 @@ const day = (tour, off = 0) => at(tour, localDay(off));
 function at(tour, d) {
   const past = d < localDay(0), key = `tennis-jour-${tour}-${code(d)}`, now = stock.get(key)?.value;
   const playing = now?.some((e) => e.m.some((m) => m.st === 'in' || (m.st === 'pre' && m.at < Date.now())));
-  return live(key, playing ? 45e3 : past ? 36e5 : 3e5, async () => read(await getJSON(`${SITE}/${tour}/scoreboard?dates=${code(d)}`), tour)
-    .map((e) => ({ ...e, m: e.m.filter((m) => new Date(m.at).toDateString() === d.toDateString() && !(m.st !== 'post' && m.how === 'OFF')) })).filter((e) => e.m.length));
+  return live(key, playing ? 45e3 : past ? 36e5 : 3e5, () => disk.last(key, async () => read(await getJSON(`${SITE}/${tour}/scoreboard?dates=${code(d)}`), tour)
+    .map((e) => ({ ...e, m: e.m.filter((m) => new Date(m.at).toDateString() === d.toDateString() && !(m.st !== 'post' && m.how === 'OFF')) })).filter((e) => e.m.length)));
 }
 // Entre deux saisons : les prochains tournois.
 const coming = (tour) => live(`tennis-suite-${tour}`, 216e5, () => disk.use(`tennis-suite-${tour}`, 216e5, async () => read(await getJSON(`${SITE}/${tour}/scoreboard?dates=${code(localDay(1))}-${code(localDay(24))}`), tour)

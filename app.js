@@ -13,10 +13,27 @@ function average(list, get) {
 }
 
 async function getJSON(url, signal) {
-  const res = await fetch(url, { signal });
+  let res;
+  try { res = await fetch(url, { signal }); } catch (e) { if (e.name !== 'AbortError') network(false); throw e; }
+  network(true);
   if (!res.ok) throw Object.assign(new Error(`le serveur a répondu ${res.status}`), { status: res.status });
   return res.json();
 }
+
+// Réseau perdu : on le dit, et on garde les dernières infos connues. Au retour, ce qui avait échoué est relancé.
+const net = { lost: false, miss: 0, since: 0 };
+function network(ok) {
+  net.miss = ok ? 0 : net.miss + 1;
+  const lost = !ok && (!navigator.onLine || net.miss > 2);
+  if (lost === net.lost) return;
+  net.lost = lost;
+  $('net').hidden = !lost;
+  if (lost) { net.since = Date.now(); return; }
+  stock.forEach((box) => { if (box.error || box.at > net.since - 3e4) box.at = 0; });
+  redraw();
+}
+addEventListener('offline', () => network(false));
+addEventListener('online', () => network(true));
 
 /* ---------- Comprendre « lebron 10 pts ou + » ---------- */
 for (const sport of Object.values(SPORTS)) {
@@ -79,6 +96,10 @@ const disk = {
     const old = await this.get(key);
     if (old && Date.now() - old.at < ttl) return old.v;
     try { const v = await load(); this.set(key, v); return v; } catch (e) { if (old && !e.status) return old.v; throw e; }
+  },
+  // Le réseau d'abord ; s'il est coupé, la dernière copie connue.
+  async last(key, load) {
+    try { const v = await load(); this.set(key, v); return v; } catch (e) { const old = !e.status && await this.get(key); if (old) return old.v; throw e; }
   },
 };
 const recentsKey = (key) => (key === 'nba' ? 'recents' : `recents-${key}`);
@@ -586,7 +607,7 @@ function followCard(f, tonight) {
 }
 
 function errorView(e = S.error, retry = () => openPlayer(S.player.id, null, S.period, S.player.hint || S.player)) {
-  const why = navigator.onLine ? `Les données n'ont pas pu être chargées (${e.message}).` : 'Tu es hors ligne, et ces données ne sont pas encore enregistrées sur cet appareil.';
+  const why = navigator.onLine && !net.lost ? `Les données n'ont pas pu être chargées${e.status ? ` (${e.message})` : ', la connexion a été coupée'}.` : 'Pas de connexion, et ces données ne sont pas encore enregistrées sur cet appareil.';
   return h('div', { class: 'empty' }, why, h('button', { type: 'button', class: 'primary', onclick: retry }, 'Réessayer'));
 }
 

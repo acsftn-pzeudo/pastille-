@@ -48,6 +48,8 @@ main { flex: 1; padding-block: 4px 24px; }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .bar { background: color-mix(in srgb, var(--plane) 80%, transparent); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); }
 }
+:root:has(.offline:not([hidden])) { --cut: 26px; }
+.offline { height: 26px; line-height: 26px; padding: 0 16px; overflow: hidden; background: var(--ink); color: var(--plane); font-size: 13px; font-weight: 600; text-align: center; }
 .bar-in { position: relative; display: flex; align-items: center; min-height: 48px; gap: 12px; }
 .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; color: inherit; text-decoration: none; font-weight: 700; letter-spacing: -.02em; }
 .logo { width: 34px; height: 20px; fill: none; stroke-width: 3.6; stroke-linecap: round; }
@@ -304,8 +306,8 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 .side { position: relative; }
 .hero {
   position: relative; overflow: hidden; color: #fff; display: grid; grid-template-columns: minmax(0, 1fr);
-  margin: calc(-52px - env(safe-area-inset-top)) calc(var(--right) * -1) 0 calc(var(--left) * -1);
-  padding: calc(52px + env(safe-area-inset-top)) var(--right) 32px var(--left);
+  margin: calc(-52px - var(--cut, 0px) - env(safe-area-inset-top)) calc(var(--right) * -1) 0 calc(var(--left) * -1);
+  padding: calc(52px + var(--cut, 0px) + env(safe-area-inset-top)) var(--right) 32px var(--left);
   background: radial-gradient(90% 90% at 88% 40%, color-mix(in srgb, var(--team) 72%, #fff), var(--team) 75%);
 }
 .hero + .side { margin-top: -30px; }

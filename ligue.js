@@ -152,7 +152,8 @@ function quote(gid, now) {
   const { at, ...odds } = quotes[gid];
   return odds;
 }
-async function loadDay(code = dayCode()) {
+const loadDay = async (code = dayCode()) => (await disk.last(`${key}-programme-${code}`, () => readDay(code))).map((g) => ({ ...g, date: new Date(g.date) }));
+async function readDay(code) {
   const data = await getJSON(`${SITE}/scoreboard?dates=${code.replaceAll('-', '')}`);
   return (data.events || []).map((e) => {
     const side = (where) => {
