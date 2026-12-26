@@ -163,7 +163,7 @@ function refill(tour) {
   const job = CIRCUIT.update(tour);
   if (asked[tour] === job) return;
   asked[tour] = job;
-  job.then((changed) => { if (changed) { people = null; histories.clear(); renew(); } }, () => { /* hors ligne : l'archive suffit */ });
+  job.then((changed) => { if (changed) { people = null; histories.clear(); COURT.forget(); renew(); } }, () => { /* hors ligne : l'archive suffit */ });
 }
 
 /* ---------- Fichiers importés, stockés sur l'appareil ---------- */
@@ -408,6 +408,9 @@ SPORTS.tennis = {
   home: tennisHome,
   person,
   history,
+  people: loadPeople,
+  early: 216e5, // l'heure annoncée est approximative : un match peut commencer plus tôt
+  ...Object.fromEntries(['peek', 'watch', 'started', 'shared', 'blind', 'chanceNow', 'refresh', 'joint', 'face', 'tonight', 'next', 'offer'].map((k) => [k, (...a) => COURT.inBet[k](...a)])), // voir court.js
   stars: () => live('tennis-tetes', 216e5, async () => {
     const bet = { stat: 'win', n: 1, dir: 'over' };
     const best = async (tour) => (await Promise.all((await CIRCUIT.ranks(tour)).rows.slice(0, 5).map(async (x) => ({ x, p: await person(tour, x.e, x.name) })))).filter(({ p }) => p)

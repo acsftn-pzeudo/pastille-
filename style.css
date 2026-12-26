@@ -215,6 +215,12 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 .tm-sets b.low { font-weight: 500; color: var(--ink-2); }
 .tm-sets b.now { color: var(--good-ink); }
 .tm-sets sup, .bd-sets sup { position: absolute; top: -2px; right: -1px; font-size: 10px; font-weight: 600; line-height: 1; }
+.tm-odds { flex: none; margin-left: auto; font-size: 16px; font-weight: 500; color: var(--ink-2); }
+.tm-odds.fav { font-weight: 700; color: var(--ink); }
+.tm-top b { display: inline; font-weight: 700; color: var(--ink); }
+.scores { display: grid; gap: 12px; }
+.scores > div { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; font-size: 15px; }
+.scores .track { grid-column: 1 / -1; }
 .coming { display: grid; gap: 9px; width: 100%; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); text-align: left; }
 .coming > b { font-size: 15px; color: var(--ink); }
 .coming > span { display: flex; align-items: center; gap: 9px; font-size: 15px; color: var(--ink); }
@@ -566,6 +572,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .pick small, .leg small, .who small { font-size: 14px; color: var(--ink-2); }
 .pick .txt > small { white-space: normal; line-height: 1.3; }
 .x-bet { font-size: 15px; font-weight: 700; }
+.pick .x-bet { white-space: normal; }
 .x-odds small { display: block; font-size: 13px; }
 .add { flex: none; width: 44px; height: 44px; margin-left: 6px; display: grid; place-items: center; }
 .add .i { width: 34px; height: 34px; padding: 7px; border-radius: 50%; background: var(--fill); color: var(--tint); stroke-width: 2.6; transition: background .2s, color .2s; }

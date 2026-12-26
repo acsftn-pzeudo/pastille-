@@ -1,2 +1,4 @@
 .claude/
 pastille-telephone.html
+*.pkl
+__pycache__/

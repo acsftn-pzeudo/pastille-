@@ -617,8 +617,8 @@ function nextView() {
   const here = lastN() > 0 || S.games.some((g) => g.opp === nx.opp);
   const on = S.filters.opp === nx.opp;
   return h(here ? 'button' : 'div', { type: here ? 'button' : null, class: 'next', 'data-k': 'next', 'aria-pressed': here ? String(on) : null, onclick: () => { if (here) { S.filters = { ...S.filters, opp: on ? 'all' : nx.opp }; render(); } } },
-    sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair num' : null }, nx.onair ? nx.score || 'En direct' : `${dayWord(date)} ${hour(date)}`)),
-    met.length > 0 && h('span', { class: 'n-met' }, h('b', { class: 'num' }, `${met.filter(passes).length}/${met.length}`), h('small', null, 'contre eux')));
+    nx.badge || sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair num' : null }, nx.onair ? nx.score || 'En direct' : `${dayWord(date)} ${hour(date)}`)),
+    met.length > 0 && h('span', { class: 'n-met' }, h('b', { class: 'num' }, `${met.filter(passes).length}/${met.length}`), h('small', null, nx.them || 'contre eux')));
 }
 
 const sideNodes = (list) => [controlsView(list), resultView(list)]; // on règle en haut, le résultat change juste dessous

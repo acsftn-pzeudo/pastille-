@@ -2,3 +2,4 @@ Données : Jeff Sackmann / Tennis Abstract (tennis_atp, tennis_wta), via OpenTen
 Modifications : conversion en JSON, un point de vue par joueur, forfaits retirés.
 Licence : CC BY-NC-SA 4.0, usage non commercial. https://creativecommons.org/licenses/by-nc-sa/4.0/
 top.json : classement et bilans calculés à partir de ces mêmes données, mêmes conditions. Photos : liens vers ESPN.
+forces.json : force, surface, service et forme de chaque joueur, calculés à partir de ces mêmes données (outils/pronostic_tennis), mêmes conditions.

@@ -1,0 +1,7 @@
+Calcul des forces des joueurs de tennis (data/tennis/forces.json), utilisées par prono.js. À lancer depuis la racine du projet.
+
+  1. python outils/pronostic_tennis/lire.py outils/pronostic_tennis    lit data/tennis et range tous les matchs dans atp.pkl et wta.pkl
+  2. python outils/pronostic_tennis/juge.py    mesure la qualité des pronostics sur 2023-2026 (facultatif)
+  3. python outils/pronostic_tennis/export.py    écrit data/tennis/forces.json
+
+Demande numpy. Source : uniquement l'archive Jeff Sackmann / Tennis Abstract (voir data/tennis/LICENCE.txt).

@@ -104,15 +104,16 @@ const ranking = (tour) => live(`tennis-rang-${tour}`, 216e5, () => ranks(tour));
 const localDay = (off) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + off); };
 const code = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 // Tous les tournois en cours ce jour-là, réduits aux matchs du jour ; relu plus souvent quand un match se joue.
-function day(tour, off = 0) {
-  const d = localDay(off), key = `tennis-jour-${tour}-${code(d)}`, now = stock.get(key)?.value;
+const day = (tour, off = 0) => at(tour, localDay(off));
+function at(tour, d) {
+  const past = d < localDay(0), key = `tennis-jour-${tour}-${code(d)}`, now = stock.get(key)?.value;
   const playing = now?.some((e) => e.m.some((m) => m.st === 'in' || (m.st === 'pre' && m.at < Date.now())));
-  return live(key, playing ? 45e3 : off < 0 ? 36e5 : 3e5, async () => read(await getJSON(`${SITE}/${tour}/scoreboard?dates=${code(d)}`), tour)
+  return live(key, playing ? 45e3 : past ? 36e5 : 3e5, async () => read(await getJSON(`${SITE}/${tour}/scoreboard?dates=${code(d)}`), tour)
     .map((e) => ({ ...e, m: e.m.filter((m) => new Date(m.at).toDateString() === d.toDateString() && !(m.st !== 'post' && m.how === 'OFF')) })).filter((e) => e.m.length));
 }
 // Entre deux saisons : les prochains tournois.
 const coming = (tour) => live(`tennis-suite-${tour}`, 216e5, () => disk.use(`tennis-suite-${tour}`, 216e5, async () => read(await getJSON(`${SITE}/${tour}/scoreboard?dates=${code(localDay(1))}-${code(localDay(24))}`), tour)
   .filter((e) => e.from > Date.now()).sort((a, b) => a.from - b.from).slice(0, 4).map(({ m, ...e }) => e)));
 
-return { stored, update, rankAt, scoreOf, ranks, ranking, day, coming, localDay, head: (id) => `https://a.espncdn.com/i/headshots/tennis/players/full/${id}.png` };
+return { stored, update, rankAt, scoreOf, ranks, ranking, day, at, code, coming, localDay, head: (id) => `https://a.espncdn.com/i/headshots/tennis/players/full/${id}.png` };
 })();
