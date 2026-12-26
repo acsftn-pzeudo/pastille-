@@ -43,34 +43,49 @@ async function searchPlayers(name, signal) {
   return [...found.values()].slice(0, 10).map((p) => ({ ...p, photo: face(p.id) }));
 }
 
+// Une saison finie ne change plus. Celle en cours est relue après 20 minutes ; calme : l'équipe du joueur n'a pas fini
+// de match depuis ce matin, donc une copie du jour suffit.
 const cache = new Map();
-function loadSeason(id, season) {
-  const k = `${id}/${season || 'latest'}`;
-  // La saison en cours bouge : on la recharge après 20 minutes, même si l'appli est restée ouverte.
-  if (!cache.has(k) || ((!season || season === CURRENT) && Date.now() - cache.get(k).at > 12e5)) {
-    const p = getJSON(`${ATHLETES}/${id}/gamelog${season ? `?season=${season}` : ''}`).then(parseLog);
-    p.catch(() => cache.delete(k));
-    cache.set(k, { at: Date.now(), p });
-  }
-  return cache.get(k).p;
+function loadSeason(id, season, calme = false) {
+  const k = `${id}/${season || 'latest'}`, name = `${key}-log1-${id}-${season || 'latest'}`;
+  const good = (at) => Date.now() - at < (season && season < CURRENT ? 12e8 : 12e5) || (calme && codeOf(at) === dayCode());
+  const hit = cache.get(k);
+  if (hit && good(hit.at)) return hit.p;
+  const box = { at: Date.now() };
+  box.p = (async () => {
+    const old = await disk.get(name), copy = () => { box.at = old.at; return { ...old.v, games: old.v.games.map((g) => ({ ...g, date: new Date(g.date) })) }; };
+    if (old && good(old.at)) return copy();
+    try {
+      const log = parseLog(await getJSON(`${ATHLETES}/${id}/gamelog${season ? `?season=${season}` : ''}`));
+      disk.set(name, log);
+      return log;
+    } catch (e) { if (old && !e.status) return copy(); throw e; } // hors ligne : la dernière copie
+  })();
+  box.p.catch(() => cache.delete(k));
+  cache.set(k, box);
+  return box.p;
 }
 
 // Sans saison précisée, ESPN répond 500 pour beaucoup d'anciens (Jordan, Shaq, Iverson).
 // N'importe quelle saison jouée donne la liste complète : on en sonde quelques-unes.
 async function loadLatest(id) {
+  const last = await disk.get(`${key}-fin-${id}`); // ancien joueur déjà ouvert : on connaît sa dernière saison
+  if (last) return loadSeason(id, last.v);
   try {
     return await loadSeason(id);
   } catch (e) {
     if (!e.status) throw e;
-    const years = Array.from({ length: 11 }, (_, i) => 2014 - 2 * i);
-    const tries = await Promise.allSettled(years.map((y) => loadSeason(id, y)));
+    // Dès qu'une saison répond, on a la liste : inutile d'attendre les autres.
+    const years = Array.from({ length: 11 }, (_, i) => 2014 - 2 * i), asked = years.map((y) => loadSeason(id, y));
+    const first = await Promise.any(asked.map((p) => p.then((l) => (l.seasons.length ? l : Promise.reject(l))))).catch(() => null);
+    if (first) { disk.set(`${key}-fin-${id}`, first.seasons[0]); return loadSeason(id, first.seasons[0]); }
+    const tries = await Promise.allSettled(asked);
     const logs = tries.filter((x) => x.status === 'fulfilled').map((x) => x.value);
     if (!logs.length) {
       if (tries.every((x) => x.reason.status === 404)) return { season: null, seasons: [], games: [] }; // carrière trop ancienne
       throw e;
     }
-    const known = logs.find((l) => l.seasons.length);
-    return known ? loadSeason(id, known.seasons[0]) : logs[0];
+    return logs[0];
   }
 }
 
@@ -119,7 +134,8 @@ const teamInk = (team) => {
 const clockNote = (status) => ({ STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé', STATUS_SUSPENDED: 'Interrompu' }[status.type.name] || C.clock(status));
 
 // La journée suit l'heure de New York et change à 4 h là-bas (10 h à Paris), une fois les matchs de la nuit finis.
-const dayCode = (off = 0) => new Date(Date.now() - 144e5 + off * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const codeOf = (ms) => new Date(ms - 144e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const dayCode = (off = 0) => codeOf(Date.now() + off * 864e5);
 async function loadDay(code = dayCode()) {
   const data = await getJSON(`${SITE}/scoreboard?dates=${code.replaceAll('-', '')}`);
   return (data.events || []).map((e) => {
@@ -179,11 +195,12 @@ const logoImg = (abbr, dark) => h('img', { alt: '', src: teamLogo(abbr, dark), o
 const teamBadge = (abbr, dark = darkMode.matches) => h('span', { class: 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, dark));
 
 let shownDay = 0; // jour affiché à l'accueil, 0 = aujourd'hui
+const whenWord = (g) => (g.date < Date.now() ? 'Imminent' : dayWord(g.date)); // l'heure est passée, le match va commencer
 // mini : deux par ligne, pour les journées chargées.
 function gameCard(g, mini = false) {
   const side = (t) => h('span', { class: 'g-side' }, teamBadge(t.abbr, true), h('b', null, mini ? t.abbr : t.name), !mini && h('small', null, t.record));
   const pts = (t) => h('span', { 'data-roll': '' }, String(t.score));
-  const night = g.date.getHours() < 8, when = !shownDay ? dayWord(g.date) : !night ? '' : mini ? 'nuit' : 'Dans la nuit'; // un autre jour : il est déjà dans le titre
+  const night = g.date.getHours() < 8, when = !shownDay ? whenWord(g) : !night ? '' : mini ? 'nuit' : 'Dans la nuit'; // un autre jour : il est déjà dans le titre
   const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), when && h('small', null, when)]
     : [g.state !== 'pre' && h('b', { class: 'num' }, pts(g.away), ' - ', pts(g.home)), h('small', { class: g.state === 'in' ? 'onair' : null }, g.note)];
   return h('button', { type: 'button', class: mini ? 'game mini' : 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
@@ -203,7 +220,7 @@ function once(name, ttl, load) {
   return p;
 }
 // Toutes les équipes : ce qu'elles font (own) et ce que leurs adversaires font contre elles (opp).
-const allTeams = () => once('ligue', 36e5, () => getJSON(`${V3}/statistics/byteam?limit=${SIZE}`).then(C.teams));
+const allTeams = () => once('ligue', 36e5, () => disk.use(`${key}-ligue`, 36e5, () => getJSON(`${V3}/statistics/byteam?limit=${SIZE}`).then(C.teams)));
 const leagueMean = (teams, side, k) => { const all = Object.values(teams); return total(all.map((t) => t[side][k])) / all.length; };
 // 1 = la plus grande valeur de la ligue.
 const rankOf = (teams, id, side, k) => 1 + Object.values(teams).filter((t) => t[side][k] > teams[id][side][k]).length;
@@ -220,7 +237,8 @@ const teamOf = (t) => once(`equipe-${t.id}`, 6e5, () => loadTeam(t));
 async function loadMatch(g) {
   const [teams, ...rosters] = await Promise.all([allTeams(), teamOf(g.away), teamOf(g.home), C.before?.()]);
   const core = rosters.slice(0, 2).flatMap((list, side) => C.core(list, g, side).map((p) => ({ ...p, side })));
-  const logs = await Promise.allSettled(core.map((p) => loadSeason(p.id, CURRENT)));
+  const played = (t) => (stock.get(TODAY)?.value || []).some((x) => x.state === 'post' && (x.home.id === t.id || x.away.id === t.id)), done = [g.away, g.home].map(played);
+  const logs = await Promise.allSettled(core.map((p) => loadSeason(p.id, CURRENT, !done[p.side])));
   if (core.length && logs.every((l) => l.status === 'rejected')) throw logs[0].reason;
   const players = core.map((p, i) => ({ ...p, games: (logs[i].value?.games || []).filter((x) => x.date < g.date) })).filter((p) => p.games.length)
     .map((p) => ({ ...p, ids: new Set(p.games.map((x) => x.id)), avg: Object.fromEntries(C.averages.map((k) => [k, total(p.games.map((x) => x[k])) / p.games.length])) }));
@@ -398,7 +416,7 @@ function board(g, r, lost) {
   const points = (where, way) => h('b', { class: `bd-num num ${here.state === 'post' && lead === -way ? 'dim' : ''}`, 'data-roll': '' }, String(score(where)));
   const odds = here.state !== 'post' && C.win(g, r, here.state), win = odds && Math.round((1 - odds.home) * 100), line = !on && C.preview(g);
   return h('header', { class: 'board', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}` },
-    h('p', { class: `bd-state ${here.state === 'in' ? 'onair' : ''}` }, on || g.note ? here.note : dayWord(g.date)),
+    h('p', { class: `bd-state ${here.state === 'in' ? 'onair' : ''}` }, on || g.note ? here.note : whenWord(g)),
     h('div', { class: 'bd-main' }, team(g.away),
       h('div', { class: 'bd-mid' }, on ? [points('away', 1), h('i', null, '–'), points('home', -1)] : h('b', { class: 'bd-num num' }, hour(g.date))),
       team(g.home)),
@@ -481,26 +499,29 @@ function openGame(from, back = null) {
 
 /* ---------- Meilleurs paris du jour, tous matchs confondus ---------- */
 const FRESH = 12e5;
+let savedPicks = null; // lus une seule fois sur l'appareil
 // Les paris sont gardés 20 minutes sur l'appareil : rouvrir l'appli ne recharge pas tout.
 function dayPicks() {
   const games = (soon() || []).filter((g) => g.state === 'pre' && !g.note && g.date > Date.now());
-  const saved = store.get(base.saved, {}), keepers = {};
+  const saved = savedPicks ||= store.get(base.saved, {}), keepers = {};
   let busy = 0, failed = 0, changed = false;
   const lists = games.map((g) => {
     const old = saved[g.id], done = stock.get(`${key}-match-${g.id}`)?.value;
-    if (!done && old && Date.now() - old.at < FRESH) { keepers[g.id] = old; return old.list; }
-    if (busy >= 2 && !done) return null; // deux matchs à la fois, pour ne pas saturer la connexion
+    const known = !done && old && Date.now() - old.at < 216e5 ? old : null; // une visite d'il y a moins de 6 h : affichée tout de suite, puis mise à jour
+    if (known) keepers[g.id] = known;
+    if (known && Date.now() - known.at < FRESH) return known.list;
+    if (busy >= 3 && !done) return known?.list || null; // trois matchs à la fois, pour ne pas saturer la connexion
     const box = match(g);
     if (!box.value) {
-      if (box.busy) { busy += 1; return null; }
-      failed += 1;
-      return [];
+      if (box.busy) { busy += 1; return known?.list || null; }
+      failed += known ? 0 : 1;
+      return known?.list || [];
     }
     const list = picksNow(g, box);
     if (!flips.size && box.at) { keepers[g.id] = { at: box.at, list: list.map(({ u, ...l }) => l) }; if (old?.at !== box.at) changed = true; }
     return list;
   });
-  if (changed) store.set(base.saved, keepers);
+  if (changed) store.set(base.saved, savedPicks = keepers);
   return { games, failed, done: lists.filter(Boolean).length, list: lists.filter(Boolean).flat() };
 }
 const pickSub = (l) => [`${l.foe} ${hour(new Date(l.date))}`, `${l.hits}/${l.played}`];
@@ -583,6 +604,13 @@ function solve(name, low, high, test) {
 let allGames = false;
 const DAYS = [-2, -1, 0, 1, 2, 3, 4];
 const dateOf = (off) => { const [y, m, d] = dayCode(off).split('-').map(Number); return new Date(y, m - 1, d); };
+// Après minuit, les matchs du soir continuent : on le dit, au lieu d'afficher la date du lendemain.
+function nightName() {
+  const eve = dateOf(0), now = new Date();
+  if (eve.toDateString() === now.toDateString() || eve > now) return null;
+  const month = (d) => d.toLocaleDateString('fr-FR', { month: 'long' }), day = (d) => (d.getDate() === 1 ? '1er' : d.getDate());
+  return `Nuit du ${day(eve)}${month(eve) === month(now) ? '' : ` ${month(eve)}`} au ${day(now)} ${month(now)}`;
+}
 const showDay = (off) => () => { shownDay = off; allGames = false; render(); };
 const weekStrip = () => h('div', { class: 'seg week', role: 'group', 'aria-label': 'Jour', 'data-k': 'week', style: `--n:${DAYS.length};--i:${DAYS.indexOf(shownDay)}` }, h('i', { class: 'thumb' }), DAYS.map((off) => {
   const d = dateOf(off);
@@ -603,7 +631,7 @@ function gamesSection() {
     shownDay > 0 && list.length > 0 && h('p', { class: 'note' }, 'Ouvre un match pour voir son analyse et les paris les plus probables.'));
 }
 
-const tops = (k) => live(`${key}-top-${k}`, 36e5, () => loadTops(k));
+const tops = (k) => live(`${key}-top-${k}`, 36e5, () => disk.use(`${key}-top-${k}`, 108e5, () => loadTops(k)));
 let topStat = null;
 function home() {
   topStat ||= Object.keys(C.tops)[0];
@@ -663,6 +691,7 @@ SPORTS[key] = {
   },
 
   home,
+  nightName,
   tick: day,
   badge: (g, dark) => teamBadge(g.opp, dark),
   // undefined : en cours de chargement ; null : pas de match prévu.

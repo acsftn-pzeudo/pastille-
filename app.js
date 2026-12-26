@@ -62,6 +62,25 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } },
 };
+// Les grosses données (matchs des joueurs, classements) restent sur l'appareil : l'appli se rouvre sans tout retélécharger.
+// Tout est effacé d'un coup deux fois par mois, pour ne jamais grossir sans fin.
+const disk = {
+  open() {
+    this.box ||= (async () => {
+      if (Date.now() - store.get('disque', 0) > 1296e6) { await caches.delete('cotecote-donnees'); store.set('disque', Date.now()); }
+      return caches.open('cotecote-donnees');
+    })();
+    return this.box;
+  },
+  async get(key) { try { const hit = await (await this.open()).match(`/${key}`); return hit ? await hit.json() : null; } catch { return null; } }, // { at, v }
+  async set(key, v) { try { await (await this.open()).put(`/${key}`, new Response(JSON.stringify({ at: Date.now(), v }))); } catch { /* plein ou interdit : on s'en passe */ } },
+  // La copie si elle a moins de ttl, sinon le réseau ; sans réseau, la copie même vieille.
+  async use(key, ttl, load) {
+    const old = await this.get(key);
+    if (old && Date.now() - old.at < ttl) return old.v;
+    try { const v = await load(); this.set(key, v); return v; } catch (e) { if (old && !e.status) return old.v; throw e; }
+  },
+};
 const recentsKey = (key) => (key === 'nba' ? 'recents' : `recents-${key}`);
 const recentsOf = (key) => store.get(recentsKey(key), []).map((p) => ({ ...p, s: key }));
 const photoOf = (p) => (typeof p.photo === 'string' ? p.photo : (p.s && SPORTS[p.s]?.face?.(p.id)) || null);
@@ -276,14 +295,15 @@ const s = (tag, props, ...kids) => build(document.createElementNS('http://www.w3
 const $ = (id) => document.getElementById(id);
 const main = $('main');
 const icon = (name, cls = '') => s('svg', { class: `i ${cls}`, 'aria-hidden': 'true' }, s('use', { href: `#i-${name}` }));
-const photo = (src) => h('img', { alt: '', src, onerror: (e) => e.target.remove() });
+const photo = (src) => h('img', { alt: '', src, decoding: 'async', onerror: (e) => e.target.remove() });
+const small = (src) => src.replace('w=350&h=254', 'w=160&h=116'); // cinq fois plus léger, bien assez pour une pastille
 function avatar(p) {
   const color = /^[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '4a5160';
   const [r, g, b] = [0, 2, 4].map((i) => (Number.parseInt(color.slice(i, i + 2), 16) / 255) ** 2.2);
   const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18;
   const words = (p.name || '').split(/[ -]/).filter(Boolean);
   return h('span', { class: 'ava', 'aria-hidden': 'true', style: `--c:#${color};--on:${light ? '#111114' : '#fff'}` },
-    words.length > 0 && words[0][0] + (words.length > 1 ? words.at(-1)[0] : ''), photoOf(p) && photo(photoOf(p)));
+    words.length > 0 && words[0][0] + (words.length > 1 ? words.at(-1)[0] : ''), photoOf(p) && photo(small(photoOf(p))));
 }
 const update = (fn) => () => { fn(); render(); };
 const chevron = () => icon('next', 'go');
@@ -475,7 +495,7 @@ function homeView() {
     recents.map((p) => h('button', { type: 'button', class: 'head', 'data-k': `head-${p.id}`, 'aria-label': p.name, onclick: () => visit(p.s, p) }, avatar(p), h('span', null, tail(p.name)))))));
   return h('div', { class: 'page wide' },
     h('div', null,
-      h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
+      h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, sport().nightName?.() || new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
       h('button', { type: 'button', class: 'field', onclick: openFinder }, icon('find'), sport().placeholder)),
     parts,
     up && h('section', null, h('h2', null, 'Données'),
@@ -1208,4 +1228,15 @@ fromHash();
 PARIS.refresh();
 requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('ready'))); // pas d'animation au tout premier affichage
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* le site marche aussi sans mode hors ligne */ });
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const sw = navigator.serviceWorker, first = !sw.controller;
+  let newer = false, asked = Date.now();
+  sw.register('sw.js').catch(() => { /* le site marche aussi sans mode hors ligne */ });
+  sw.addEventListener('controllerchange', () => { newer = !first; });
+  // Nouvelle version publiée : elle se charge toute seule au retour dans l'appli, sur le même écran.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (newer && !document.querySelector('dialog[open]')) { location.reload(); return; }
+    if (Date.now() - asked > 18e5) { asked = Date.now(); sw.getRegistration().then((r) => r?.update()).catch(() => {}); }
+  });
+}

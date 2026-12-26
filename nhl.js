@@ -83,11 +83,11 @@ const table = (data) => { // ligne par ligne, avec le nom des colonnes
   return data.athletes.map(({ athlete, categories }) => ({ athlete, v: Object.fromEntries(categories.flatMap((c) => names[c.name].map((n, i) => [n, c.totals[i]]))) }));
 };
 // Les gardiens ne sont pas dans les stats d'équipe d'ESPN : on prend ceux de toute la ligue.
-const goalies = () => once('gardiens', 36e5, async () => new Map(table(await getJSON(`${E.V3}/statistics/byathlete?limit=110&isqualified=false&sort=defensive.saves:desc`)).filter((x) => x.athlete.position?.abbreviation === 'G').map(({ athlete, v }) => {
+const goalies = () => once('gardiens', 36e5, async () => new Map(await disk.use('nhl-gardiens', 36e5, async () => table(await getJSON(`${E.V3}/statistics/byathlete?limit=110&isqualified=false&sort=defensive.saves:desc`)).filter((x) => x.athlete.position?.abbreviation === 'G').map(({ athlete, v }) => {
   const n = Number(v.games) || 1;
   return [athlete.id, { n, sv: v.saves / n, sa: v.shotsAgainst / n, ga: v.goalsAgainst / n, pct: (100 * v.saves) / (v.shotsAgainst || 1) }];
-})));
-const inks = () => once('couleurs', 864e5, async () => Object.fromEntries((await getJSON(`${E.SITE}/teams?limit=32`)).sports[0].leagues[0].teams.map(({ team }) => [team.id, E.teamInk(team)])));
+}))));
+const inks = () => once('couleurs', 864e5, () => disk.use('nhl-couleurs', 864e6, async () => Object.fromEntries((await getJSON(`${E.SITE}/teams?limit=32`)).sports[0].leagues[0].teams.map(({ team }) => [team.id, E.teamInk(team)]))));
 
 /* ---------- Chances d'un joueur ----------
    Réglages choisis en rejouant les 600 premiers matchs de 2026-27 :
