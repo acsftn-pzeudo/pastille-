@@ -194,6 +194,42 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 .tile img { position: absolute; left: 50%; bottom: 0; width: 158px; transform: translateX(-50%); }
 .t-none { position: absolute; right: 8px; bottom: -12px; font-size: 76px; font-weight: 800; letter-spacing: -.05em; opacity: .2; }
 
+/* Matchs de tennis */
+.tour-seg { margin-bottom: -8px; }
+.event + .event { margin-top: 18px; }
+.event h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 4px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.dot-s { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #2566ad; }
+.dot-s.s-C { background: #c4622d; }
+.dot-s.s-G { background: #4b9438; }
+.item.tm { display: grid; gap: 7px; padding-block: 12px; }
+.item.tm + .item.tm::before { left: 16px; }
+.tm-top { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 2px; font-size: 13px; color: var(--ink-2); }
+.tm-top > :first-child { font-weight: 600; }
+.tm-p { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.tm-p .ava { --size: 28px; }
+.tm-p > b { min-width: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-p > small { flex: none; font-size: 12px; color: var(--ink-2); }
+.tm-p.out > b { font-weight: 500; color: var(--ink-2); }
+.tm-sets { flex: none; display: flex; gap: 2px; margin-left: auto; }
+.tm-sets b { position: relative; width: 22px; text-align: center; font-size: 17px; font-weight: 700; }
+.tm-sets b.low { font-weight: 500; color: var(--ink-2); }
+.tm-sets b.now { color: var(--good-ink); }
+.tm-sets sup, .bd-sets sup { position: absolute; top: -2px; right: -1px; font-size: 10px; font-weight: 600; line-height: 1; }
+.coming { display: grid; gap: 9px; width: 100%; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); text-align: left; }
+.coming > b { font-size: 15px; color: var(--ink); }
+.coming > span { display: flex; align-items: center; gap: 9px; font-size: 15px; color: var(--ink); }
+.coming small { margin-left: auto; font-size: 13px; color: var(--ink-2); }
+.move { flex: none; font-size: 13px; font-weight: 600; }
+.board.tennis .bd-team { padding: 0; color: inherit; }
+.board.tennis .ava { --size: 68px; margin-bottom: 7px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .35); }
+.bd-sets { display: grid; gap: 4px; }
+.bd-sets span { display: flex; gap: 5px; }
+.bd-sets b { position: relative; min-width: 22px; font-size: 22px; font-weight: 700; }
+.bd-sets b.low { font-weight: 500; opacity: .66; }
+.meets > div { padding: 10px 0; border-top: 1px solid var(--line); }
+.meets b { display: block; font-size: 15px; font-weight: 600; }
+.meets small { font-size: 13px; color: var(--ink-2); }
+
 .podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .podium .tile { width: auto; height: 196px; padding: 12px; }
 .podium .tile b { font-size: 14px; }
@@ -573,6 +609,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .x-form > span:first-child { min-width: 96px; }
 .x-form .beads { justify-content: start; gap: 4px; }
 .x-form .bead { width: 28px; }
+@media (max-width: 350px) { .x-form { gap: 6px; } .x-form > span:first-child { min-width: 78px; } .x-form .bead { width: 24px; } }
 
 /* Écran d'un match */
 .board { display: grid; gap: 10px; margin-inline: calc(max(16px, env(safe-area-inset-left)) * -1) calc(max(16px, env(safe-area-inset-right)) * -1); padding: 20px max(12px, env(safe-area-inset-right)) 18px max(12px, env(safe-area-inset-left)); color: #fff; text-align: center; background: linear-gradient(104deg, var(--a) 0 49.8%, var(--b) 50.2%); }

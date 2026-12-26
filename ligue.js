@@ -136,6 +136,22 @@ const clockNote = (status) => ({ STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 
 // La journée suit l'heure de New York et change à 4 h là-bas (10 h à Paris), une fois les matchs de la nuit finis.
 const codeOf = (ms) => new Date(ms - 144e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 const dayCode = (off = 0) => codeOf(Date.now() + off * 864e5);
+// Cote américaine (-125, +105) en probabilité, marge du bookmaker enlevée.
+const implied = (o) => { const v = Number(String(o ?? '').replace(/^even$/i, '100')); return v ? (v < 0 ? -v / (100 - v) : 100 / (100 + v)) : null; };
+const fair = (a, b) => { const [x, y] = [implied(a), implied(b)]; return x && y ? x / (x + y) : null; };
+// ESPN retire les cotes de la liste des matchs dès le coup d'envoi : on garde les dernières vues, une semaine.
+let quotes = null;
+function quote(gid, now) {
+  quotes ||= store.get(`cotes-${key}`, {});
+  if (now?.line && (!quotes[gid] || JSON.stringify({ ...quotes[gid], at: 0 }) !== JSON.stringify({ ...now, at: 0 }))) {
+    quotes[gid] = { ...now, at: Date.now() };
+    for (const id in quotes) if (Date.now() - quotes[id].at > 6048e5) delete quotes[id];
+    store.set(`cotes-${key}`, quotes);
+  }
+  if (!quotes[gid]) return {};
+  const { at, ...odds } = quotes[gid];
+  return odds;
+}
 async function loadDay(code = dayCode()) {
   const data = await getJSON(`${SITE}/scoreboard?dates=${code.replaceAll('-', '')}`);
   return (data.events || []).map((e) => {
@@ -144,10 +160,12 @@ async function loadDay(code = dayCode()) {
       return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.shortDisplayName || c.team.displayName, color: teamInk(c.team), score: Number(c.score) || 0, record: c.records?.[0]?.summary || '' };
     };
     const odds = e.competitions[0].odds?.find((o) => o?.overUnder);
-    return {
+    const g = {
       id: e.id, date: new Date(e.date), state: e.status.type.state, home: side('home'), away: side('away'), line: odds?.overUnder || null, spread: odds?.spread || 0,
       note: clockNote(e.status) || (e.status.type.state === 'post' ? 'Terminé' : ''), ...C.more?.(e.competitions[0], odds),
     };
+    const { line, spread, win = null, over = null } = g;
+    return Object.assign(g, quote(e.id, g.state === 'pre' && { line, spread, win, over }));
   });
 }
 // Scores relus toutes les 25 s quand un match se joue ou va commencer, toutes les 5 min sinon.
@@ -291,7 +309,7 @@ function picksOf(g, m) {
 // Même match, mêmes absents : inutile de tout recalculer à chaque affichage.
 const ready = new Map();
 function picksNow(g, box) {
-  const look = `${box.at}|${[...flips].join()}`;
+  const look = `${box.at}|${g.line}|${g.win}|${[...flips].join()}`;
   if (ready.get(g.id)?.look !== look) ready.set(g.id, { look, list: picksOf(g, box.value) });
   return ready.get(g.id).list;
 }
@@ -583,6 +601,9 @@ async function loadResult(gid) {
     state: off ? 'off' : type.completed ? 'post' : type.state === 'post' ? 'off' : type.state, note: clockNote(c.status),
     home: score('home'), away: score('away'), lines: { home: lines('home'), away: lines('away') }, teams: { home: {}, away: {} },
   };
+  // Appli ouverte après le coup d'envoi : la feuille du match a encore les cotes d'avant-match.
+  const p = data.pickcenter?.find((x) => x.overUnder), g = findGame(gid);
+  if (p && g && !g.line) Object.assign(g, quote(gid, { line: p.overUnder, spread: p.spread || 0, win: fair(p.homeTeamOdds?.moneyLine, p.awayTeamOdds?.moneyLine), over: fair(p.overOdds, p.underOdds) }));
   return { ...r, ...C.read(data, r, sides, c.status) };
 }
 const peek = (gid) => stock.get(`${key}-direct-${gid}`)?.value;
@@ -600,9 +621,7 @@ function solve(name, low, high, test) {
 }
 
 /* ---------- Accueil ---------- */
-// La semaine, comme dans un calendrier : deux jours en arrière, quatre en avant.
 let allGames = false;
-const DAYS = [-2, -1, 0, 1, 2, 3, 4];
 const dateOf = (off) => { const [y, m, d] = dayCode(off).split('-').map(Number); return new Date(y, m - 1, d); };
 // Après minuit, les matchs du soir continuent : on le dit, au lieu d'afficher la date du lendemain.
 function nightName() {
@@ -612,17 +631,12 @@ function nightName() {
   return `Nuit du ${day(eve)}${month(eve) === month(now) ? '' : ` ${month(eve)}`} au ${day(now)} ${month(now)}`;
 }
 const showDay = (off) => () => { shownDay = off; allGames = false; render(); };
-const weekStrip = () => h('div', { class: 'seg week', role: 'group', 'aria-label': 'Jour', 'data-k': 'week', style: `--n:${DAYS.length};--i:${DAYS.indexOf(shownDay)}` }, h('i', { class: 'thumb' }), DAYS.map((off) => {
-  const d = dateOf(off);
-  return h('button', { type: 'button', class: off ? null : 'today', 'data-k': `day${off}`, 'aria-pressed': String(off === shownDay), 'aria-label': d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), onclick: showDay(off) },
-    h('small', null, d.toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)), h('b', { class: 'num' }, String(d.getDate())));
-}));
 function gamesSection() {
   const { value, error } = dayAt(shownDay), turn = { in: 0, pre: 1, post: 2 }; // les matchs en cours d'abord
   const list = [...(value || [])].sort((a, b) => turn[a.state] - turn[b.state] || a.date - b.date), many = list.length > 5;
   const word = dateOf(shownDay).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' });
   const after = !shownDay && value && !list.length && dayAt(1).value?.length; // rien aujourd'hui : on montre le chemin vers demain
-  return h('section', { 'data-k': 'jour' }, h('h2', null, shownDay ? `Matchs du ${word}` : 'Matchs du jour'), weekStrip(),
+  return h('section', { 'data-k': 'jour' }, h('h2', null, shownDay ? `Matchs du ${word}` : 'Matchs du jour'), dayStrip(shownDay, dateOf, showDay),
     !value ? (error ? h('p', { class: 'note' }, 'Les matchs n\'ont pas pu être chargés, nouvel essai dans un instant.') : h('div', { class: 'scrollx rail', 'data-k': 'wait' }, [0, 1].map(() => h('div', { class: 'game ghost' }))))
       : !list.length ? h('div', { class: 'card empty none' }, shownDay ? `Pas de match ${base.label} ce jour-là.` : `Pas de match ${base.label} aujourd'hui.`, after > 0 && h('button', { type: 'button', class: 'soft', 'data-k': 'tomorrow', onclick: showDay(1) }, after > 1 ? `Voir les ${after} matchs de demain` : 'Voir le match de demain'))
         : many ? h('div', { class: allGames ? 'minis' : 'minis few', 'data-k': `minis${shownDay}` }, list.map((g) => gameCard(g, true)))
@@ -661,7 +675,7 @@ const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
 // Les colonnes communes à tous les tableaux de matchs, puis celles de la ligue.
 const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${letter(g)} ${g.score}`, true], ...list];
 
-const C = setup({ V3, CURRENT, total, several, once, leagueMean, solve, teamInk, absent, flips, whoCard, boxPerson, columns, SITE, letter });
+const C = setup({ V3, CURRENT, total, several, once, leagueMean, solve, teamInk, absent, flips, whoCard, boxPerson, columns, SITE, letter, fair });
 
 SPORTS[key] = {
   label: base.label,

@@ -1,13 +1,15 @@
 'use strict';
 /* Partie tennis, ATP et WTA.
    - data/tennis : archive libre jusqu'à Roland-Garros 2026 (voir data/tennis/LICENCE.txt).
+   - circuit.js : les résultats depuis, demandés à ESPN par l'appareil. Scores complets, mais pas les aces ni les stats de service.
    - fichiers TennisMyLife : choisis par l'utilisateur, gardés uniquement dans son navigateur, jamais publiés. */
 {
 const SHARDS = 128;
 const SOURCE = 'https://stats.tennismylife.org/tennis-match-database';
 const FILES = 'https://stats.tennismylife.org/data/';
 const ROUNDS = { ER: 9, R128: 10, R64: 11, R32: 12, R16: 13, RR: 14, QF: 15, SF: 16, BR: 17, F: 18 };
-const ROUND_NAMES = { R128: '128es de finale', R64: '64es de finale', R32: '32es de finale', R16: '8es de finale', RR: 'poule', QF: 'quart de finale', SF: 'demi-finale', BR: '3e place', F: 'finale', ER: '1er tour' };
+const ROUND_CODES = { R128: '1/64', R64: '1/32', R32: '1/16', R16: '1/8', QF: '1/4', SF: '1/2', RR: 'P', BR: '3e', ER: '1er' };
+const ROUND_NAMES = { R128: '64es de finale', R64: '32es de finale', R32: '16es de finale', R16: '8es de finale', RR: 'poule', QF: 'quart de finale', SF: 'demi-finale', BR: '3e place', F: 'finale', ER: '1er tour' };
 const SURFACES = { H: 'dur', C: 'terre battue', G: 'gazon', P: 'moquette', '?': 'surface inconnue' };
 const SERVE = ['ace', 'df', 'svpt', 'in1', 'won1', 'won2', 'games', 'bpSaved', 'bpFaced'];
 const CSV_SERVE = ['ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'SvGms', 'bpSaved', 'bpFaced'];
@@ -79,10 +81,17 @@ const nameKey = (s) => plain(s).replace(/[^a-z ]+/g, ' ').split(/\s+/).filter(Bo
 // « Soonwoo Kwon » et « Soon Woo Kwon » : mêmes lettres, découpage différent.
 const letters = (key) => [...key.replace(/ /g, '')].sort().join('');
 
-let people; // Map 'atp:207989' → fiche
-async function loadPeople() {
-  if (people) return people;
-  const map = new Map();
+let people; // promesse d'une Map 'atp:207989' → fiche, avec ses résultats récents (.recent) et les numéros ESPN (.numbers)
+function loadPeople() {
+  if (!people) {
+    const job = gather();
+    people = job;
+    job.catch(() => { if (people === job) people = null; });
+  }
+  return people;
+}
+async function gather() {
+  const map = Object.assign(new Map(), { recent: new Map(), numbers: new Map(), find: {} });
   for (const tour of ['atp', 'wta']) {
     for (const [id, name, country, matches, last, best, hand, height, born] of await local(`index-${tour}.json`)) {
       map.set(`${tour}:${id}`, { id: `${tour}:${id}`, tour, name, country, matches, last, best, hand, height, born, key: nameKey(name) });
@@ -95,8 +104,66 @@ async function loadPeople() {
       else map.set(p.id, { ...p, tour: file.tour, matches: 0, last: file.year, best: null, hand: null, height: null, born: null, key: nameKey(p.name) });
     }
   }
-  people = map;
+  for (const tour of ['atp', 'wta']) join(tour, map, await CIRCUIT.stored(tour));
   return map;
+}
+
+/* ---------- Résultats récents : chaque nom d'ESPN retrouve sa fiche ---------- */
+// Prénoms écrits autrement chez ESPN, vérifiés un par un.
+const ALIAS = { 'aleksandr shevchenko': 'alexander shevchenko', 'abdullah shelbayh': 'abedallah shelbayh', 'catherine mcnally': 'caty mcnally', 'anastasiia sobolieva': 'anastasiya soboleva', 'giorgia pedone': 'georgia pedone', 'gonzalez mell reasco': 'elizabeth gonzalez mell reasco', 'mimi xu': 'mingge xu' };
+function join(tour, map, mine) {
+  const { recent, numbers } = map; // 'atp:207989' : ses matchs depuis juin 2026 ; 'atp|3782' : 'atp:207989', et dans l'autre sens
+  const find = finder(tour, map);
+  map.find[tour] = find;
+  for (const e of Object.values(mine.events)) {
+    const year = new Date(e.to).getUTCFullYear();
+    for (const m of e.m) {
+      const ids = m.p.map(([number, name]) => {
+        const seen = numbers.get(`${tour}|${number}`);
+        if (seen) return seen;
+        const key = nameKey(name), hit = find(key), id = hit?.id || `${tour}:x-${key.replace(/ /g, '-')}`;
+        if (!map.has(id)) map.set(id, { id, tour, name, country: '', matches: 0, last: year, best: null, hand: null, height: null, born: null, key });
+        numbers.set(`${tour}|${number}`, id);
+        numbers.set(id, number);
+        return id;
+      });
+      ids.forEach((id, i) => {
+        const p = map.get(id);
+        p.last = Math.max(p.last, year);
+        p.matches += 1;
+        if (!recent.has(id)) recent.set(id, []);
+        recent.get(id).push({ e, m, i, foe: ids[1 - i] });
+      });
+    }
+  }
+}
+// Même nom, mêmes lettres dans un autre découpage, ou un seul joueur récent dont le nom contient l'autre.
+function finder(tour, map) {
+  const byKey = new Map(), late = [];
+  for (const p of map.values()) {
+    if (p.tour !== tour) continue;
+    for (const k of [p.key, letters(p.key)]) { const old = byKey.get(k); if (!old || p.last > old.last) byKey.set(k, p); }
+    if (p.last >= 2023) late.push({ p, words: p.key.split(' ') });
+  }
+  return (name) => {
+    const key = ALIAS[name] || name, words = key.split(' '), hit = byKey.get(key) || byKey.get(letters(key));
+    if (hit || words.length < 2) return hit;
+    const close = late.filter(({ words: w }) => w.length > 1 && (words.every((x) => w.includes(x)) || w.every((x) => words.includes(x))));
+    return close.length === 1 ? close[0].p : null;
+  };
+}
+// La fiche d'un joueur vu dans un classement ou un match d'ESPN ; null s'il n'est nulle part.
+async function person(tour, number, name) {
+  const all = await loadPeople();
+  return all.get(all.numbers.get(`${tour}|${number}`)) || all.find[tour](nameKey(name)) || null;
+}
+// Demande les derniers résultats en arrière-plan ; l'écran se complète quand ils arrivent.
+const asked = {};
+function refill(tour) {
+  const job = CIRCUIT.update(tour);
+  if (asked[tour] === job) return;
+  asked[tour] = job;
+  job.then((changed) => { if (changed) { people = null; histories.clear(); renew(); } }, () => { /* hors ligne : l'archive suffit */ });
 }
 
 /* ---------- Fichiers importés, stockés sur l'appareil ---------- */
@@ -230,6 +297,15 @@ async function buildHistory(id) {
       if (!already(g)) games.push(g);
     }
   }
+  // Depuis Roland-Garros : les résultats d'ESPN, sauf ceux qu'on a déjà.
+  const mine = await CIRCUIT.stored(tour), before = [...games];
+  for (const { e, m, i, foe } of names.recent.get(id) || []) {
+    const win = m.win === i, rank = CIRCUIT.rankAt(mine, e, m.p[1 - i][0]);
+    const g = makeGame({ season: new Date(e.to).getUTCFullYear(), day: Number(new Date(m.at).toISOString().slice(0, 10).replaceAll('-', '')), exact: true, tourney: e.name, surface: e.surface, comp: e.comp, round: m.r,
+      opp: foe, oppName: names.get(foe)?.name || m.p[1 - i][1], oppRank: rank > 150 ? null : rank, win, score: CIRCUIT.scoreOf(m, m.win), me: [], him: [] });
+    g.far = rank > 150;
+    if (!before.some((x) => x.opp === g.opp && x.win === g.win && x.round === g.round && g.date - x.date > -3 * 864e5 && g.date - x.date < 17 * 864e5)) games.push(g);
+  }
   return games.sort((a, b) => a.date - b.date || a.order - b.order);
 }
 
@@ -246,15 +322,15 @@ async function findPhoto(name) {
 /* ---------- Mise à jour des données ---------- */
 const dayText = (n) => toDate(n).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 let feedback = '';
-// Rempli dès que les fichiers importés sont lus.
+// Les scores arrivent tout seuls ; ici, jusqu'où vont les aces et le service.
 function status() {
   const el = h('small', null, 'Vérification…');
   const short = (n) => toDate(n).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
   imports().then((files) => {
     const last = (tour) => Math.max(0, ...files.filter((f) => f.tour === tour).map((f) => f.last));
     el.textContent = last('atp') || last('wta')
-      ? ['atp', 'wta'].map((t) => `${t.toUpperCase()} : ${last(t) ? short(last(t)) : 'mai 2026'}`).join(' · ')
-      : 'Pour l\'instant, jusqu\'à Roland-Garros 2026';
+      ? ['atp', 'wta'].map((t) => `${t.toUpperCase()} : jusqu'au ${last(t) ? short(last(t)) : '7 juin'}`).join(' · ')
+      : 'Relevés jusqu\'à Roland-Garros 2026';
   });
   return el;
 }
@@ -280,7 +356,7 @@ function updateView() {
     refresh();
   } });
   return [
-    h('p', { class: 'note' }, status()),
+    h('p', { class: 'note' }, 'Les scores et les classements se mettent à jour tout seuls. Ces fichiers ajoutent les aces, les breaks et le service des derniers mois.'),
     h('ol', { class: 'steps' },
       h('li', { class: 'card' }, h('b', null, '1. Télécharge les fichiers'), h('div', { class: 'two' }, years.flatMap((y) => [link(`${y}.csv`, `ATP ${y}`), link(`${y}_wta.csv`, `WTA ${y}`)]))),
       h('li', { class: 'card' }, h('b', null, '2. Reviens ici et choisis-les'), pick, h('label', { class: 'primary', for: 'csv' }, 'Choisir les fichiers'), note)),
@@ -288,26 +364,19 @@ function updateView() {
   ];
 }
 
-/* ---------- Accueil : les mieux classés à la fin de l'archive ---------- */
-let topTour = 'atp';
-function tennisHome() {
-  const { value, error } = live('tennis-top', 1e9, () => local('top.json'));
-  if (error && !value) return [];
-  const list = value?.[topTour];
-  return [h('section', null, h('h2', null, `Classement à Roland-Garros ${list?.year || 2026}`),
-    seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], topTour, (v) => { topTour = v; render(); }, 'plain'),
-    h('div', { class: 'podium', 'data-k': `podium-${topTour}` }, list ? list.rows.slice(0, 3).map((row) => {
-      const [, rank,,, won, lost] = row, p = ranked(topTour, row);
-      return tile(p, `${rank}`, `${won} V, ${lost} D`, () => go(p), rank === 1 ? (topTour === 'wta' ? 're' : 'er') : 'e');
-    }) : [0, 1, 2].map(() => h('div', { class: 'tile ghost' }))),
-    list && h('div', { class: 'list ranks', 'data-k': `ranks-${topTour}` }, list.rows.slice(3).map((row) => {
-      const [, rank,,, won, lost, aces] = row, p = ranked(topTour, row);
-      return h('button', { type: 'button', class: 'item', 'data-k': p.id, onclick: () => go(p) }, h('b', { class: 'rank num' }, String(rank)), avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, `${won} V, ${lost} D${aces == null ? '' : ` · ${dec(aces)} aces`}`, aces != null && h('span', { class: 'per' }, ' par match'))), chevron());
-    })))];
+/* ---------- Accueil : voir court.js. Sans le classement de la semaine, celui de la fin de l'archive ---------- */
+function oldRanks() {
+  const { value, error } = live('tennis-top', 1e9, () => local('top.json')), tour = COURT.tour(), list = value?.[tour];
+  if (error && !value) return null;
+  return h('section', { 'data-k': 'rang' }, h('h2', null, `Classement à Roland-Garros ${list?.year || 2026}`), !list ? skeletonList(5) : h('div', { class: 'list ranks' }, list.rows.map((row) => {
+    const [, rank,,, won, lost] = row, p = ranked(tour, row);
+    return h('button', { type: 'button', class: 'item', 'data-k': p.id, onclick: () => go(p) }, h('b', { class: 'rank num' }, String(rank)), avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, `${won} V, ${lost} D`)), chevron());
+  })));
 }
+const tennisHome = () => { refill(COURT.tour()); return COURT.home(oldRanks); };
 const go = (p) => visit('tennis', p, { stat: 'win', n: 1, dir: 'over' });
 const ranked = (tour, [id,, name, country,,,, src]) => ({ id: `${tour}:${id}`, name, color: tourColor(tour), photo: src, team: `${tour.toUpperCase()} · ${country}` });
-const surfaceBadge = (g) => h('span', { class: `crest court s-${g.surface === '?' ? 'x' : g.surface}`, title: SURFACES[g.surface] || '' }, g.round);
+const surfaceBadge = (g) => h('span', { class: `crest court s-${g.surface === '?' ? 'x' : g.surface}`, title: SURFACES[g.surface] || '' }, ROUND_CODES[g.round] || g.round);
 
 const tourColor = (tour) => (tour === 'atp' ? '12406b' : '5a2a78');
 
@@ -337,7 +406,15 @@ SPORTS.tennis = {
   footer: ['Archive : ', ['Jeff Sackmann / Tennis Abstract', 'https://www.tennisabstract.com/'], ' via ', ['OpenTennisData', 'https://github.com/OpenTennisData/opentennisdata'], ', licence ', ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/'], ', données adaptées. Tableaux principaux en simple, forfaits exclus. Stats de service depuis 1991 (ATP) et surtout depuis 2016 (WTA).'],
   noData: (name) => `Aucun match trouvé pour ${name}.`,
   home: tennisHome,
-  stars: () => { const top = live('tennis-top', 1e9, () => local('top.json')).value; return top && ['atp', 'wta'].flatMap((t) => top[t].rows.slice(0, 5).map((row) => ({ ...ranked(t, row), bet: { stat: 'win', n: 1, dir: 'over' } }))); },
+  person,
+  history,
+  stars: () => live('tennis-tetes', 216e5, async () => {
+    const bet = { stat: 'win', n: 1, dir: 'over' };
+    const best = async (tour) => (await Promise.all((await CIRCUIT.ranks(tour)).rows.slice(0, 5).map(async (x) => ({ x, p: await person(tour, x.e, x.name) })))).filter(({ p }) => p)
+      .map(({ x, p }) => ({ id: p.id, name: p.name, color: tourColor(tour), photo: CIRCUIT.head(x.e), team: tour.toUpperCase(), bet }));
+    try { return (await Promise.all(['atp', 'wta'].map(best))).flat(); }
+    catch { const top = await local('top.json'); return ['atp', 'wta'].flatMap((t) => top[t].rows.slice(0, 5).map((row) => ({ ...ranked(t, row), bet }))); }
+  }).value,
   starsTitle: 'Les mieux classés',
   badge: surfaceBadge,
   update: { title: 'Résultats tennis', status, view: updateView, open: () => { feedback = ''; } },
@@ -355,16 +432,17 @@ SPORTS.tennis = {
   games: async (id, y) => (await history(id)).filter((g) => g.season === y),
 
   async open(id) {
-    const p = (await loadPeople()).get(id);
+    const all = await loadPeople(), p = all.get(id);
     if (!p) throw new Error('joueur introuvable');
-    const games = await history(id);
+    refill(p.tour);
+    const [games, now] = await Promise.all([history(id), Promise.race([CIRCUIT.ranks(p.tour).then((r) => r.rows.find((x) => x.e === all.numbers.get(id))?.rank, () => 0), new Promise((r) => { setTimeout(r, 900); })])]);
     const seasons = [...new Set(games.map((g) => g.season))].sort((a, b) => b - a);
     const hand = { R: p.tour === 'atp' ? 'droitier' : 'droitière', L: p.tour === 'atp' ? 'gaucher' : 'gauchère' }[p.hand];
     return {
       player: {
         id, name: p.name, active: p.last >= new Date().getFullYear() - 1, color: tourColor(p.tour),
-        photo: findPhoto(p.name),
-        info: [p.tour.toUpperCase(), p.country, p.best && `meilleur classement ${p.best}`, hand, p.height && `${p.height} cm`],
+        photo: all.numbers.has(id) ? CIRCUIT.head(all.numbers.get(id)) : findPhoto(p.name),
+        info: [p.tour.toUpperCase(), p.country, now && `${now === 1 ? (p.tour === 'atp' ? '1er' : '1re') : `${now}e`} mondial${p.tour === 'atp' ? '' : 'e'}`, p.best && !(now && now <= p.best) && `meilleur classement ${p.best}`, hand, p.height && `${p.height} cm`],
       },
       seasons, recent: games, partial: false,
       crowded: games.filter((g) => g.season === seasons[0]).length < 10,
@@ -379,14 +457,14 @@ SPORTS.tennis = {
   filters: [
     { key: 'surface', label: 'Surface', options: [['all', 'Toutes surfaces'], ['H', 'Dur'], ['C', 'Terre battue'], ['G', 'Gazon'], ['P', 'Moquette']], test: (g, v) => g.surface === v },
     { key: 'comp', label: 'Tournoi', options: [['all', 'Tous les tournois'], ['G', 'Grand Chelem'], ['M', 'Masters / WTA 1000'], ['F', 'Finales de fin d\'année'], ['T', 'Autre tournoi'], ['D', 'Coupe Davis / BJK Cup'], ['E', 'JO et équipes']], test: (g, v) => g.comp === v },
-    { key: 'rank', label: 'Classement adverse', options: [['all', 'Tous classements'], ['10', 'Contre le top 10'], ['20', 'Contre le top 20'], ['50', 'Contre le top 50'], ['51', 'Contre 51e et au-delà']], test: (g, v) => g.oppRank != null && (v === '51' ? g.oppRank > 50 : g.oppRank <= Number(v)) },
+    { key: 'rank', label: 'Classement adverse', options: [['all', 'Tous classements'], ['10', 'Contre le top 10'], ['20', 'Contre le top 20'], ['50', 'Contre le top 50'], ['51', 'Contre 51e et au-delà']], test: (g, v) => (v === '51' ? g.far || g.oppRank > 50 : g.oppRank != null && g.oppRank <= Number(v)) }, // far : au-delà du 150e
     { key: 'res', label: 'Résultat', options: [['all', 'Victoires + défaites'], ['w', 'Victoire'], ['l', 'Défaite']], test: (g, v) => (v === 'w') === g.win },
   ],
   month: (g) => g.date.toLocaleDateString('fr-FR', { timeZone: 'UTC', month: 'short' }),
   axisLabel: (g) => plain(g.oppName).split(/[ -]/).at(-1).slice(0, 3).toUpperCase(),
   lastText: (g) => `à ${g.tourney}, ${when(g)}`,
   tip: (g) => [`contre ${g.oppName}${g.oppRank ? ` (${g.oppRank}e)` : ''}`, `${g.win ? 'victoire' : 'défaite'} ${g.score}`, `${g.tourney}, ${ROUND_NAMES[g.round] || g.round}`, `${SURFACES[g.surface] || ''}, ${when(g)}`],
-  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney} · ${when(g)}`],
+  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney} · ${g.exact && Date.now() - g.date < 2e10 ? g.date.toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short' }) : when(g)}`],
   headline: [['Bilan', record], ['Aces', mean1('ace')], ['Doubles f.', mean1('df')], ['% 1res b.', mean1('fs')]],
   columns: [
     ['Date', when, true], ['Tournoi', (g) => `${g.tourney}, ${g.round}`, true], ['Adversaire', (g) => `${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, true],

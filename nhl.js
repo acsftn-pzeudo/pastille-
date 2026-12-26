@@ -55,16 +55,13 @@ function clock({ type, period, displayClock }) {
   return type.name === 'STATUS_END_PERIOD' ? `Fin ${name}` : `${name}${period < 5 && displayClock && displayClock !== '0:00' ? ` ${displayClock}` : ''}`;
 }
 
-// Cote américaine (-125, +105) en probabilité, marge du bookmaker enlevée.
-const implied = (o) => { const v = Number(String(o ?? '').replace(/^even$/i, '100')); return v ? (v < 0 ? -v / (100 - v) : 100 / (100 + v)) : null; };
-const fair = (a, b) => { const [x, y] = [implied(a), implied(b)]; return x && y ? x / (x + y) : null; };
 function more(comp, odds) {
   const net = (where) => {
     const p = comp.competitors.find((c) => c.homeAway === where)?.probables?.find((x) => x.name === 'probableStartingGoalie');
     return p?.athlete ? { id: String(p.athlete.id), sure: /confirmed/i.test(p.status?.type || p.status?.name || '') } : null;
   };
   const { moneyline: ml, total: t } = odds || {};
-  return { nets: [net('away'), net('home')], win: fair(ml?.home?.close?.odds, ml?.away?.close?.odds), over: fair(t?.over?.close?.odds, t?.under?.close?.odds) };
+  return { nets: [net('away'), net('home')], win: E.fair(ml?.home?.close?.odds, ml?.away?.close?.odds), over: E.fair(t?.over?.close?.odds, t?.under?.close?.odds) };
 }
 
 function teams(data) {
@@ -255,7 +252,9 @@ function read(data, r, sides, status) {
     if (how === 'power-play') [...by('scorer'), ...by('assister')].forEach((x) => { if (players[x.id]) players[x.id].ppp += 1; });
     return { id: p.id, at: `${p.period.number > 3 ? 'Prol.' : `${PERIODS[p.period.number - 1].slice(0, -6)}`} ${p.clock.displayValue}`, side: sides[p.team?.id], who: by('scorer')[0], from: by('assister'), home: p.homeScore, away: p.awayScore, how: STRENGTH[how] || '' };
   }).filter((x) => x.who && x.side);
-  const at = done ? 3600 : end ? spent(end) : 0;
+  // Le chrono affiché descend de 20:00 à 0:00 ; il est souvent un peu en avance sur le déroulé.
+  const left = status.type.name === 'STATUS_IN_PROGRESS' && status.period < 4 ? ice(status.displayClock) : null;
+  const at = done ? 3600 : Math.max(end ? spent(end) : 0, left > 0 ? status.period * 1200 - 60 * left : 0);
   for (const side of ['home', 'away']) {
     const nets = Object.values(players).filter((p) => p.kind === 'G' && p.side === side), last = nets.length > 1 && [...nets].sort((a, b) => b.min - a.min)[0];
     nets.forEach((p) => {

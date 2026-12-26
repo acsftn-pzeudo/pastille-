@@ -229,6 +229,26 @@ function refresh() {
   if (S.player) openPlayer(S.player.id, null, S.period === String(S.seasons[0]) ? null : S.period, S.player); else render();
 }
 
+// De nouveaux résultats sont arrivés en arrière-plan : l'écran se complète, sans rien perdre des réglages.
+async function renew() {
+  forms.clear();
+  const p = S.player;
+  if (!p?.name) { if (!p) redraw(); return; }
+  const usual = () => String(sport().defaultSeason(S.seasons, S.data)), same = S.period === usual();
+  try {
+    const data = await sport().open(p.id);
+    if (S.player !== p) return;
+    Object.assign(p, data.player);
+    Object.assign(S, { data, seasons: data.seasons, recent: data.recent });
+    if (same) S.period = usual();
+    const { period } = S;
+    if (/^\d+$/.test(period)) { const games = await sport().games(p.id, Number(period)); if (S.player !== p || S.period !== period) return; S.games = games; }
+    S.career = null;
+    if (S.tab === 'career') loadCareer();
+    render();
+  } catch { /* l'écran d'avant reste bon */ }
+}
+
 async function loadCareer() {
   if (S.career) return;
   const { id } = S.player;
@@ -431,6 +451,14 @@ const beadText = (g, st, ok) => (st.fixed ? (ok ? '✓' : '✗') : String(st.get
 const beads = (list, pass, st) => h('span', { class: 'beads num', role: 'img', 'aria-label': `Du plus ancien au plus récent : ${list.map((g) => (st.fixed ? (pass(g) ? 'passé' : 'raté') : st.get(g))).join(', ')}` },
   list.map((g) => h('i', { class: `bead ${pass(g) ? 'ok' : 'ko'}` }, beadText(g, st, pass(g)))));
 
+// La semaine, comme dans un calendrier : deux jours en arrière, quatre en avant.
+const DAYS = [-2, -1, 0, 1, 2, 3, 4];
+const dayStrip = (shown, dateOf, pick) => h('div', { class: 'seg week', role: 'group', 'aria-label': 'Jour', 'data-k': 'week', style: `--n:${DAYS.length};--i:${DAYS.indexOf(shown)}` }, h('i', { class: 'thumb' }), DAYS.map((off) => {
+  const d = dateOf(off);
+  return h('button', { type: 'button', class: off ? null : 'today', 'data-k': `day${off}`, 'aria-pressed': String(off === shown), 'aria-label': d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), onclick: pick(off) },
+    h('small', null, d.toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)), h('b', { class: 'num' }, String(d.getDate())));
+}));
+
 let toastTimer;
 function toast(text, action, run) {
   const box = $('toast');
@@ -500,7 +528,7 @@ function homeView() {
     parts,
     up && h('section', null, h('h2', null, 'Données'),
       h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => { up.open(); openSheet(up.title, up.view); } }, h('span', { class: 'glyph' }, icon('sync')),
-        h('span', { class: 'txt' }, h('b', null, 'Mettre à jour les résultats'), up.status()), chevron()))));
+        h('span', { class: 'txt' }, h('b', null, 'Ajouter les aces et le service'), up.status()), chevron()))));
 }
 
 function followsView() {
