@@ -370,7 +370,7 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
 
 const riskSeg = () => (choice.kind === C.solo ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
 const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ...C.picks.map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
-const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), sub.filter(Boolean).map((x) => x.replaceAll(' ', ' ')).join(' · ')], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
+const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), sub.filter(Boolean).map((x) => x.replaceAll(' ', ' ').replace(/\u00a0(?=\d\d:\d\d$)/, ' ')).join(' · ')], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
 
 function oversCard(g, m, open) {
   const lines = rankPicks(picksOf(g, m)), shown = lines.slice(0, choice.shown || 6);
@@ -557,7 +557,8 @@ function daySection() {
     h('div', { class: 'card stack' }, seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()),
       d.done < d.games.length ? waiting(d, 3)
         : [top.length ? h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))) : h('p', { class: 'empty' }, `Rien d'assez probable à ce niveau ${nextOff() ? 'demain' : 'aujourd\'hui'}.`),
-          h('p', { class: 'note' }, 'Touche + pour ajouter au ticket. Le pourcentage est la chance estimée, la cote est la cote juste.')]));
+          h('p', { class: 'note' }, 'Touche + pour ajouter au ticket. Le pourcentage est la chance estimée, la cote est la cote juste.'),
+          d.games.length > 1 && h('button', { type: 'button', class: 'more', 'data-k': 'combo', onclick: () => openCombo() }, 'Idée de combiné')]));
 }
 // Les joueurs les plus proches de réussir la stat rare de la ligue (marquer un but).
 function soloSection() {
@@ -566,6 +567,33 @@ function soloSection() {
   const top = rankPicks(d.list, C.solo).slice(0, 5);
   return top.length > 0 && h('section', { 'data-k': 'solo' }, h('div', { class: 'line head-line' }, h('h2', null, C.soloTitle), allLink(C.solo)),
     h('div', { class: 'card stack' }, h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))), h('p', { class: 'note' }, C.soloNote)));
+}
+
+/* ---------- Idée de combiné ---------- */
+// Des paris de matchs différents, donc indépendants, dont les chances réunies donnent la cote visée.
+// Peu de paris : chacun coûte la marge du bookmaker. À chance égale, d'abord ceux que le joueur réussit le plus souvent.
+const COMBOS = { 2: 2, 3: 3, 5: 4 };
+function comboOf(list, odds, turn = 0) {
+  const n = COMBOS[odds], want = odds ** (-1 / n), out = [];
+  const near = list.filter((l) => l.level !== 'solo' && !l.out && Math.abs(l.p - want) < 0.05).sort((a, b) => (b.hits + 3) / (b.played + 6) - (a.hits + 3) / (a.played + 6)); // + 3 et + 6 : dix matchs pèsent moins que trente
+  const from = near.length ? (turn * n) % near.length : 0;
+  for (const l of [...near.slice(from), ...near.slice(0, from)]) if (out.length < n && !out.some((x) => x.gid === l.gid)) out.push(l);
+  return out.length === n ? out : null;
+}
+function openCombo(top = null) {
+  if (top == null) choice.turn = 0;
+  const open = opener((at) => openCombo(at));
+  openSheet('Idée de combiné', () => {
+    const d = dayPicks(), odds = choice.odds || 2, list = d.done === d.games.length && comboOf(d.list, odds, choice.turn), all = list && list.reduce((a, l) => a * l.p, 1);
+    return [seg('Cote visée', Object.keys(COMBOS).map((x) => [Number(x), `Cote ${x}`]), odds, (v) => { Object.assign(choice, { odds: v, turn: 0 }); redraw(); }),
+      ...(d.done < d.games.length ? waiting(d, 3) : !list ? [h('p', { class: 'empty' }, `Pas assez de matchs ${nextOff() ? 'demain' : 'aujourd\'hui'} pour viser cette cote.`)] : [
+        h('div', { class: 'card' }, h('div', { class: 'picks flush' }, list.map((l) => pickLine(l, open, pickSub(l))))),
+        h('div', { class: 'card stack' }, h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance que tout passe'), h('dd', { class: 'num' }, percent(all))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, cote(all)))),
+          h('p', { class: 'note' }, `Sur 10 combinés comme celui-là, ${Math.round(10 * all)} passent. Il ne vaut le coup que si ton bookmaker propose plus de ${cote(all)}.`),
+          h('button', { type: 'button', class: 'primary', onclick: () => PARIS.fill(list) }, 'Mettre dans mon ticket')),
+        h('button', { type: 'button', class: 'more', 'data-k': 'combo-next', onclick: () => { choice.turn += 1; redraw(); } }, 'Une autre idée')])].filter(Boolean);
+  }, { tall: true });
+  if (top != null) $('sheet-body').scrollTop = top;
 }
 
 function openDay(top = null, kind = 'all') {

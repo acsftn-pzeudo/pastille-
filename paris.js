@@ -28,6 +28,14 @@ const PARIS = (() => {
     document.querySelectorAll('.tkt').forEach((b) => b.animate?.([{ transform: 'scale(1.05)' }, { transform: 'none' }], { duration: calm.matches ? 0 : 260, easing: 'ease-out' }));
   }
 
+  // Remplace le ticket par une idée toute faite ; l'ancien reste récupérable.
+  function fill(list) {
+    const before = legs();
+    setLegs(list.map((leg) => Object.fromEntries(FIELDS.filter((f) => leg[f] != null).map((f) => [f, leg[f]]))));
+    openTicket();
+    if (before.length) toast('Ancien ticket remplacé', 'Annuler', () => { closeDialogs(); setLegs(before); });
+  }
+
   // Chance que tout passe. Entre joueurs différents on multiplie (vérifié sur la saison) ;
   // pour un même joueur, on regarde aussi les matchs où les deux seraient passés ensemble.
   function together(list) {
@@ -439,5 +447,5 @@ const PARIS = (() => {
     return x.live ? h('span', { class: 'f-live' }, mark(x.ok === true ? 'true' : x.ok === false ? 'false' : '', fixed(leg) ? (x.ok ? '✓' : '…') : String(x.v ?? '–')), run(leg, x)) : null;
   };
 
-  return { has, toggle, row, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
+  return { has, toggle, fill, row, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
 })();
