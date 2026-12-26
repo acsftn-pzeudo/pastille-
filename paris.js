@@ -347,10 +347,30 @@ const PARIS = (() => {
       s('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, s('line', { class: 'c-zero', x1: 0, x2: 100, y1: y(0), y2: y(0) }), s('polyline', { class: 'c-line', points: pts.map((p, i) => `${x(i)},${y(p.v)}`).join(' ') })), dot);
     return h('div', { class: 'curve-box' }, h('div', { class: 'c-axis num', 'aria-hidden': 'true' }, [0, top, low].filter((v, i) => !i || Math.abs(v) > size * 0.16).map((v) => h('span', { style: `top:${y(v)}%` }, `${Math.round(v)} €`.replace('-', '−')))), box);
   }
-  function summary(all) {
+  // Les paris gagnés ou perdus de la période, du plus ancien au plus récent.
+  function playedOf(all) {
     const since = { week: 7, month: 30 }[span];
-    const done = all.filter((b) => DONE.includes(status(b)) && (!since || endOf(b) > Date.now() - since * 864e5)).sort((a, b) => endOf(a) - endOf(b) || a.at - b.at);
-    const played = done.filter((b) => status(b) !== 'void'), won = played.filter((b) => status(b) === 'won').length;
+    return all.filter((b) => ['won', 'lost'].includes(status(b)) && (!since || endOf(b) > Date.now() - since * 864e5)).sort((a, b) => endOf(a) - endOf(b) || a.at - b.at);
+  }
+  // Où on gagne, où on perd.
+  const SPORT = { nba: 'Basket', nhl: 'Hockey', tennis: 'Tennis', m: 'Autres' };
+  const CUTS = {
+    sport: (b) => { const all = [...new Set(b.legs.map((l) => l.s || 'm'))]; return all.length > 1 ? 'Plusieurs sports' : SPORT[all[0]]; },
+    type: (b) => ['Paris simples', 'Combinés de 2', 'Combinés de 3'][b.legs.length - 1] || 'Combinés de 4 et plus',
+    odds: (b) => (b.odds < 1.5 ? 'Moins de 1,50' : b.odds < 2 ? 'De 1,50 à 2' : b.odds < 3 ? 'De 2 à 3' : '3 et plus'),
+  };
+  let cut = 'sport';
+  function cuts(all) {
+    const played = playedOf(all), groups = new Map();
+    if (played.length < 8) return null;
+    for (const b of played) { const k = CUTS[cut](b), g = groups.get(k) || { n: 0, won: 0, stake: 0, net: 0, odds: 0 }; groups.set(k, { n: g.n + 1, won: g.won + (status(b) === 'won'), stake: g.stake + b.stake, net: g.net + gain(b), odds: b.odds }); }
+    const rows = [...groups].sort(cut === 'odds' ? ([, a], [, b]) => a.odds - b.odds : ([, a], [, b]) => b.net - a.net);
+    return h('section', { class: 'card stack', 'data-k': 'cuts' }, h('h2', null, 'Où tu gagnes, où tu perds'), seg('Ranger par', [['sport', 'Sport'], ['type', 'Type'], ['odds', 'Cote']], cut, (v) => { cut = v; render(); }),
+      h('div', { class: 'cuts' }, rows.map(([k, g]) => h('div', { 'data-k': k }, h('b', null, k), h('b', { class: `num ${g.net > 0 ? 'good' : g.net < 0 ? 'bad' : ''}` }, euro(g.net, true)), h('small', null, `${g.won} sur ${g.n}, misé ${euro(g.stake)}`), h('small', { class: 'num' }, `${g.net > 0 ? '+' : ''}${Math.round((100 * g.net) / g.stake)} %`.replace('-', '−'))))),
+      played.length < 40 && h('p', { class: 'note' }, 'Avec peu de paris, la chance pèse encore beaucoup dans ces chiffres.'));
+  }
+  function summary(all) {
+    const played = playedOf(all), won = played.filter((b) => status(b) === 'won').length;
     const stake = played.reduce((a, b) => a + b.stake, 0), net = played.reduce((a, b) => a + gain(b), 0), known = played.filter((b) => b.p != null);
     const fact = (k, v) => h('div', null, h('dt', null, k), h('dd', { class: 'num' }, v));
     const rate = (v) => `${Math.round(v)} %`;
@@ -377,8 +397,8 @@ const PARIS = (() => {
       return h('div', { class: 'page' }, h('div', null, head, h('div', { class: 'card empty' }, h('span', { class: 'glyph big-glyph' }, icon('ticket')), h('b', null, 'Suis tes vrais résultats'), 'Touche + à côté d\'un pari, entre la cote et ta mise. Après le match, le site le valide tout seul et calcule tes gains.',
         h('button', { type: 'button', class: 'primary', onclick: () => goTab(S.sport) }, 'Voir les paris du jour'), h('button', { type: 'button', class: 'link', onclick: openManual }, 'Écrire un pari moi-même'))), foot);
     }
-    return h('div', { class: 'page wide' }, h('div', null, head, !hot.length && summary(all)),
-      group('En direct', hot), hot.length > 0 && summary(all),
+    return h('div', { class: 'page wide' }, h('div', null, head, !hot.length && h('div', { class: 'duo' }, summary(all), cuts(all))),
+      group('En direct', hot), hot.length > 0 && h('div', { class: 'duo' }, summary(all), cuts(all)),
       group('En cours', open),
       group('Terminés', done.slice(0, shown), done.length > shown && h('button', { type: 'button', class: 'more', onclick: () => { shown = 999; render(); } }, `Afficher les ${done.length} paris`)), foot);
   }

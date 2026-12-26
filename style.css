@@ -740,6 +740,14 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .drop { flex: none; width: 44px; height: 44px; margin: 0 -12px 0 -6px; display: grid; place-items: center; color: var(--ink-2); }
 .drop .i { width: 20px; height: 20px; stroke-width: 2.4; }
 .drop:active { opacity: .5; }
+.duo { display: grid; gap: 14px; }
+.cuts { display: grid; }
+.cuts > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cuts > div:first-child { border-top: 0; padding-top: 0; }
+.cuts > div:last-child { padding-bottom: 0; }
+.cuts b { font-weight: 600; }
+.cuts small { color: var(--ink-2); font-size: 14px; }
+.cuts > div > :nth-child(even) { text-align: right; }
 .chances { display: grid; grid-template-columns: 1fr auto; gap: 16px; }
 .chances dt { font-size: 14px; color: var(--ink-2); }
 .chances dd { font-size: 34px; font-weight: 700; line-height: 1.15; letter-spacing: -.03em; }
@@ -930,7 +938,9 @@ label.item select.on { color: var(--tint); font-weight: 600; }
   .has-ticket .foot { padding-bottom: 96px; }
   .page .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); column-gap: 12px; }
   .page .pick::before { display: none; }
-  .bilan { max-width: 560px; }
+  .bilan:only-child { max-width: 560px; }
+  .duo { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .duo:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
   .ranks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; background: none; border-radius: 0; }
   .ranks .item { background: var(--card); }
   .ranks .item:nth-child(-n+3) { border-radius: 18px 18px 0 0; }
