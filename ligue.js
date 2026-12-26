@@ -152,14 +152,25 @@ function quote(gid, now) {
   const { at, ...odds } = quotes[gid];
   return odds;
 }
+// Les équipes de la ligue : nom, sigle, couleur. Une des deux adresses refuse parfois les navigateurs : on essaie l'autre.
+const listTeams = () => getJSON(`${API}/site/v2/sports/${base.path}/teams?limit=32`).catch(() => getJSON(`${SITE}/teams?limit=32`));
+const book = () => once('equipes', 864e5, () => disk.use(`${key}-equipes`, 864e6, async () => (await listTeams()).sports[0].leagues[0].teams
+  .map(({ team: t }) => ({ id: t.id, abbr: t.abbreviation, name: t.shortDisplayName || t.name, full: t.displayName, color: teamInk(t) }))));
+const sideOf = (e, where, ink) => {
+  const c = e.competitions[0].competitors.find((x) => x.homeAway === where);
+  return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.shortDisplayName || c.team.displayName, color: ink(c.team), score: Number(c.score?.value ?? c.score) || 0, record: (c.records?.[0]?.summary ?? c.record?.[0]?.displayValue) || '' };
+};
+// Un match tel que le donne le calendrier d'une équipe.
+function gameFrom(e, teams) {
+  const { status } = e.competitions[0], side = (where) => sideOf(e, where, (t) => teams.find((x) => x.id === t.id)?.color || '2a313c');
+  if (!status || e.competitions[0].competitors.length < 2) return null;
+  return { id: e.id, date: new Date(e.date), state: status.type.state, done: Boolean(status.type.completed), home: side('home'), away: side('away'), line: null, spread: 0, note: clockNote(status) || (status.type.state === 'post' ? 'Terminé' : ''), ...quote(e.id) };
+}
 const loadDay = async (code = dayCode()) => (await disk.last(`${key}-programme-${code}`, () => readDay(code))).map((g) => ({ ...g, date: new Date(g.date) }));
 async function readDay(code) {
   const data = await getJSON(`${SITE}/scoreboard?dates=${code.replaceAll('-', '')}`);
   return (data.events || []).map((e) => {
-    const side = (where) => {
-      const c = e.competitions[0].competitors.find((x) => x.homeAway === where);
-      return { id: c.team.id, abbr: c.team.abbreviation, name: c.team.shortDisplayName || c.team.displayName, color: teamInk(c.team), score: Number(c.score) || 0, record: c.records?.[0]?.summary || '' };
-    };
+    const side = (where) => sideOf(e, where, (t) => teamInk(t));
     const odds = e.competitions[0].odds?.find((o) => o?.overUnder);
     const g = {
       id: e.id, date: new Date(e.date), state: e.status.type.state, home: side('home'), away: side('away'), line: odds?.overUnder || null, spread: odds?.spread || 0,
@@ -244,8 +255,9 @@ const leagueMean = (teams, side, k) => { const all = Object.values(teams); retur
 // 1 = la plus grande valeur de la ligue.
 const rankOf = (teams, id, side, k) => 1 + Object.values(teams).filter((t) => t[side][k] > teams[id][side][k]).length;
 
+const schedule = (id) => once(`calendrier-${id}`, 6e5, () => getJSON(`${SITE}/teams/${id}/schedule?season=${CURRENT}`));
 async function loadResults(team, until) {
-  const data = await getJSON(`${SITE}/teams/${team.id}/schedule?season=${CURRENT}`);
+  const data = await schedule(team.id);
   return data.events.filter((e) => e.competitions[0].status.type.completed && new Date(e.date) < until).map((e) => {
     const both = e.competitions[0].competitors, us = both.find((c) => c.team.id === team.id), them = both.find((c) => c.team.id !== team.id);
     return { date: new Date(e.date), opp: them.team.id, us: Number(us.score?.value), them: Number(them.score?.value) };
@@ -422,7 +434,7 @@ function analysis(g, open) {
 
 // Depuis une feuille, on ouvre le joueur ; en revenant, on retrouve la feuille là où on l'avait laissée.
 const go = (p, stat, n) => visit(key, p, { stat, n, dir: 'over' }, String(CURRENT));
-const opener = (again) => (p, stat, n) => { S.again = ((top) => () => again(top))($('sheet-body').scrollTop); go(p, stat, n); };
+const opener = (again) => (p, stat, n) => { if (!S.player) S.again = ((top) => () => again(top))($('sheet-body').scrollTop); go(p, stat, n); };
 
 /* ---------- Écran d'un match : tableau d'affichage, direct, équipes, analyse ---------- */
 const began = (g) => g.state !== 'pre';
@@ -431,7 +443,7 @@ function board(g, r, lost) {
   const on = began(g), here = { ...g, ...(r ? { note: r.note || (r.state === 'post' ? 'Terminé' : g.note), state: r.state } : {}) };
   const score = (where) => (r ? r[where] : g[where].score);
   const lead = Math.sign(score('away') - score('home'));
-  const team = (t) => h('div', { class: 'bd-team' }, teamBadge(t.abbr, true), h('b', null, t.name), h('small', { class: 'num' }, t.record));
+  const team = (t) => h('button', { type: 'button', class: 'bd-team', 'data-k': `bd-${t.id}`, 'aria-label': `Fiche équipe : ${t.name}`, onclick: () => T.openTeam(t, { keep: true }) }, teamBadge(t.abbr, true), h('b', null, t.name), h('small', { class: 'num' }, t.record));
   const points = (where, way) => h('b', { class: `bd-num num ${here.state === 'post' && lead === -way ? 'dim' : ''}`, 'data-roll': '' }, String(score(where)));
   const odds = here.state !== 'post' && C.win(g, r, here.state), win = odds && Math.round((1 - odds.home) * 100), line = !on && C.preview(g);
   return h('header', { class: 'board', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}` },
@@ -493,7 +505,13 @@ function boxTab(g, r, side, open) {
 }
 
 let shownTab = 'analyse';
-function openGame(from, back = null) {
+// L'effectif, avec la moyenne de chacun.
+function people(team, open) {
+  const box = live(`${key}-equipe-${team.id}`, 6e5, () => teamOf(team));
+  const line = (p) => personRow({ ...p, s: key }, p.mean ? C.summary(p) : `${p.pos ? `${p.pos}, ` : ''}pas encore joué`, () => open(p, ...C.openWith(p)), p.out && h('span', { class: 'tag' }, p.out));
+  return box.value ? h('div', { class: 'list' }, box.value.map(line)) : box.error ? h('p', { class: 'empty' }, 'L\'effectif n\'a pas pu être chargé, réessaie dans un instant.') : skeletonList(7);
+}
+function openGame(from, back = null, keep = false) {
   const fresh = () => { day(); return findGame(from.id) || from; };
   shownTab = back?.tab || (began(fresh()) ? 'match' : 'analyse');
   if (!back) Object.assign(choice, { total: 'both', shown: 0 });
@@ -506,13 +524,10 @@ function openGame(from, back = null) {
     if (shownTab === 'match') return page(PARIS.on(g.id), r ? liveTab(g, r, open) : box.value ? h('p', { class: 'empty' }, 'Le match commence, les stats arrivent.') : box.error ? h('p', { class: 'empty' }, 'Le direct n\'a pas pu être chargé, nouvel essai dans un instant.') : [180, 200, 260].map((px) => h('div', { class: 'ghost', style: `height:${px}px` })));
     if (shownTab === 'analyse') return page(analysis(g, open));
     const team = [g.away, g.home].find((t) => t.id === shownTab);
-    const score = r && boxTab(g, r, team === g.away ? 'away' : 'home', open);
-    if (score) return page(score);
-    const people = live(`${key}-equipe-${team.id}`, 6e5, () => teamOf(team));
-    const line = (p) => personRow({ ...p, s: key }, p.mean ? C.summary(p) : `${p.pos ? `${p.pos}, ` : ''}pas encore joué`, () => open(p, ...C.openWith(p)), p.out && h('span', { class: 'tag' }, p.out));
-    return page(people.value ? h('div', { class: 'list' }, people.value.map(line))
-      : people.error ? h('p', { class: 'empty' }, 'L\'effectif n\'a pas pu être chargé, réessaie dans un instant.') : skeletonList(7));
-  }, { tall: true, kind: 'game' });
+    const score = r && boxTab(g, r, team === g.away ? 'away' : 'home', open), rk = T.rowOf(team.id);
+    const card = h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', 'data-k': 'to-team', onclick: () => T.openTeam(team, { keep: true }) }, teamBadge(team.abbr), h('span', { class: 'txt' }, h('b', null, 'Fiche équipe'), h('small', null, rk ? `${C.record(rk)}, ${T.place(rk)}` : 'Résultats et matchs à venir')), chevron()));
+    return page(card, score || people(team, open));
+  }, { tall: true, kind: 'game', keep });
   if (back) $('sheet-body').scrollTop = back.top;
 }
 
@@ -687,6 +702,7 @@ function home() {
       h('div', { class: 'scrollx rail', 'data-rail': `top-${topStat}` }, box.value ? box.value.map((p) => tile(p, C.topValue(p), C.stats[topStat].many, () => visit(key, p, C.topBet(topStat, p), String(CURRENT))))
         : [0, 1, 2].map(() => h('div', { class: 'tile ghost' })))));
   }
+  out.push(T.strip());
   return out;
 }
 
@@ -705,7 +721,8 @@ const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
 // Les colonnes communes à tous les tableaux de matchs, puis celles de la ligue.
 const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${letter(g)} ${g.score}`, true], ...list];
 
-const C = setup({ V3, CURRENT, total, several, once, leagueMean, solve, teamInk, absent, flips, whoCard, boxPerson, columns, SITE, letter, fair });
+const C = setup({ V3, CURRENT, total, several, once, leagueMean, solve, teamInk, absent, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
+const T = teamPages({ key, label: base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, teamBadge, opener, openGame, people });
 
 SPORTS[key] = {
   label: base.label,
@@ -713,6 +730,8 @@ SPORTS[key] = {
   stats: C.stats,
   noData: (name) => `Pas de matchs détaillés pour ${name}. ESPN fournit le match par match à partir de la saison 1993-94.`,
   search: searchPlayers,
+  squads: T.squads,
+  team: T.openId,
   games: (id, y) => loadSeason(id, y).then((log) => log.games),
 
   async open(id) {

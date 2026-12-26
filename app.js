@@ -624,7 +624,7 @@ function heroView() {
     h('div', { class: 'h-face' }, photoOf(shown) && photo(photoOf(shown))),
     h('div', { class: 'h-text' },
       h('h1', { class: long > 11 ? 'xs' : long > 8 ? 's' : null }, words.length > 1 && h('span', null, words[0]), last),
-      h('p', null, info), p.out && h('span', { class: 'tag' }, p.out)),
+      h('p', null, p.team && p.info?.[0] && sport().team ? [h('button', { type: 'button', class: 'h-team', onclick: () => sport().team(p.team) }, p.info[0]), [' ', ...p.info.slice(1).filter(Boolean)].join(' · ').replace('  ', ' ')] : info), p.out && h('span', { class: 'tag' }, p.out)),
     h('div', { class: 'slot' }, p.name ? nextView() : !S.error && sport().next && h('div', { class: 'next wait' })));
 }
 
@@ -1056,7 +1056,7 @@ const sheet = $('sheet'), finder = $('finder'), grab = $('grab');
 let sheetView = null, sheetNow = null, sheetBack = null;
 // keep : la feuille s'ouvre par-dessus la précédente, et « Retour » y ramène.
 function openSheet(title, view, { tall = false, kind = '', keep = false } = {}) {
-  sheetBack = keep && sheet.open && sheetNow?.kind !== kind ? { ...sheetNow, top: $('sheet-body').scrollTop } : null;
+  sheetBack = keep && sheet.open && sheetNow?.kind !== kind ? { ...sheetNow, top: $('sheet-body').scrollTop, before: sheetBack } : null;
   sheetNow = { title, view, tall, kind };
   sheetView = view;
   sheet.classList.toggle('tall', tall);
@@ -1093,8 +1093,10 @@ $('sheet-body').addEventListener('scroll', (e) => sheet.classList.toggle('scroll
 $('sheet-ok').addEventListener('click', dismiss);
 sheet.addEventListener('cancel', (e) => { e.preventDefault(); dismiss(); }); // touche Échap
 $('sheet-back').addEventListener('click', () => {
-  const { title, view, tall, kind, top } = sheetBack;
+  const { title, view, tall, kind, top, before } = sheetBack;
   openSheet(title, view, { tall, kind });
+  sheetBack = before;
+  $('sheet-back').hidden = !before;
   $('sheet-body').scrollTop = top;
 });
 // Sur iPhone, toucher un bouton ne quitte pas le champ en cours de saisie : on le fait ici.
@@ -1126,7 +1128,7 @@ function openFinder() {
   finder.showModal();
   input.focus();
 }
-finder.addEventListener('close', () => { clearTimeout(timer); abort?.abort(); });
+finder.addEventListener('close', () => { if (finder.open) return; clearTimeout(timer); abort?.abort(); });
 $('cancel').addEventListener('click', closeDialogs);
 
 function highlight(i) {
@@ -1145,7 +1147,7 @@ function listOptions(groups, note) {
   input.removeAttribute('aria-activedescendant');
   let i = 0;
   const option = (o) => h('div', { class: 'item', id: `opt-${i++}`, role: 'option', 'aria-selected': 'false', onclick: () => o.run() },
-    o.p && avatar(o.p), h('span', { class: 'txt' }, h('b', null, o.title), o.sub && h('small', null, o.sub)), chevron());
+    o.p ? avatar(o.p) : o.badge?.(), h('span', { class: 'txt' }, h('b', null, o.title), o.sub && h('small', null, o.sub)), chevron());
   const nodes = groups.filter(([, list]) => list.length).flatMap(([title, list]) => [
     ...(title ? [h('h3', { role: 'presentation' }, title)] : []),
     h('div', { class: 'list', role: 'group', 'aria-label': title || 'Résultats' }, list.map(option)),
@@ -1169,21 +1171,22 @@ function showRecents() {
 async function lookup(keys, parsed) {
   abort = new AbortController();
   const { signal } = abort;
-  const found = new Map(), failed = [];
+  const found = new Map(), failed = [], teams = new Map(); // les équipes, avant les joueurs
   const paint = () => {
     if (signal.aborted) return;
-    const groups = keys.filter((key) => found.has(key)).map((key) => [TABS[key], found.get(key).slice(0, keys.length > 1 ? 5 : 10).map((p) => ({
+    const groups = keys.filter((key) => found.has(key) || teams.has(key)).map((key) => [TABS[key], [...(teams.get(key) || []), ...(found.get(key) || []).slice(0, keys.length > 1 ? 5 : 10).map((p) => ({
       p, title: p.name, sub: [p.team, parsed[key].bet && betName(parsed[key].bet, key)].filter(Boolean).join(' · '), run: () => visit(key, p, parsed[key].bet),
-    }))]);
+    }))]]);
     let note = '';
     if (!groups.some(([, l]) => l.length)) {
       if (found.size + failed.length < keys.length) note = 'Recherche…';
       else if (failed.length) note = navigator.onLine ? 'La recherche a échoué, réessaie.' : 'Tu es hors ligne.';
-      else note = `Aucun joueur trouvé pour « ${parsed[keys[0]].name} ».`;
+      else note = `Rien trouvé pour « ${parsed[keys[0]].name} ».`;
     }
     listOptions(groups, note);
   };
   paint();
+  keys.forEach((key) => { if (!parsed[key].bet) SPORTS[key].squads?.(parsed[key].name).then((l) => { if (l.length) { teams.set(key, l.slice(0, 4)); paint(); } }, () => {}); });
   await Promise.all(keys.map(async (key) => {
     try { found.set(key, await SPORTS[key].search(parsed[key].name, signal)); } catch { failed.push(key); }
     paint();

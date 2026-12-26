@@ -16,7 +16,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -52,7 +52,7 @@
         <button type="button" data-tab="tennis">Tennis</button>
         <button type="button" data-tab="paris">Paris</button>
       </nav>
-      <button type="button" class="field topfind" data-find><svg class="i" aria-hidden="true"><use href="#i-find"/></svg>Chercher un joueur</button>
+      <button type="button" class="field topfind" data-find><svg class="i" aria-hidden="true"><use href="#i-find"/></svg>Chercher un joueur, une équipe</button>
     </div>
     <p id="net" class="offline" role="status" hidden>Pas de connexion : dernières infos connues</p>
   </header>
@@ -69,13 +69,13 @@
       <button type="button" data-tab="tennis"><svg class="i" aria-hidden="true"><use href="#i-tennis"/></svg><span>Tennis</span></button>
       <button type="button" data-tab="paris"><svg class="i" aria-hidden="true"><use href="#i-ticket"/></svg><span>Paris</span></button>
     </div>
-    <button type="button" class="findbtn" data-find aria-label="Chercher un joueur"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg></button>
+    <button type="button" class="findbtn" data-find aria-label="Chercher un joueur, une équipe"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg></button>
   </nav>
 
-  <dialog id="finder" aria-label="Chercher un joueur">
+  <dialog id="finder" aria-label="Chercher un joueur, une équipe">
     <div class="finder-top">
       <label class="field"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg>
-        <input id="q" type="search" placeholder="Joueur, ou « Sinner 8 aces »" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"
+        <input id="q" type="search" placeholder="Joueur, équipe ou pari" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"
                role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list" aria-label="Joueur, avec une stat si tu veux"></label>
       <button type="button" class="link" id="cancel">Annuler</button>
     </div>
@@ -90,15 +90,16 @@
 
   <div id="toast" class="toast" role="status" hidden></div>
   <div id="tip" role="status" hidden></div>
-  <script src="ligue.js?v=15"></script>
-  <script src="nba.js?v=15"></script>
-  <script src="nhl.js?v=15"></script>
-  <script src="circuit.js?v=15"></script>
-  <script src="prono.js?v=15"></script>
-  <script src="tennis.js?v=15"></script>
-  <script src="court.js?v=15"></script>
-  <script src="paris.js?v=15"></script>
-  <script src="bilan.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="ligue.js?v=16"></script>
+  <script src="equipe.js?v=16"></script>
+  <script src="nba.js?v=16"></script>
+  <script src="nhl.js?v=16"></script>
+  <script src="circuit.js?v=16"></script>
+  <script src="prono.js?v=16"></script>
+  <script src="tennis.js?v=16"></script>
+  <script src="court.js?v=16"></script>
+  <script src="paris.js?v=16"></script>
+  <script src="bilan.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

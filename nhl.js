@@ -84,7 +84,8 @@ const goalies = () => once('gardiens', 36e5, async () => new Map(await disk.use(
   const n = Number(v.games) || 1;
   return [athlete.id, { n, sv: v.saves / n, sa: v.shotsAgainst / n, ga: v.goalsAgainst / n, pct: (100 * v.saves) / (v.shotsAgainst || 1) }];
 }))));
-const inks = () => once('couleurs', 864e5, () => disk.use('nhl-couleurs', 864e6, async () => Object.fromEntries((await getJSON(`${E.SITE}/teams?limit=32`)).sports[0].leagues[0].teams.map(({ team }) => [team.id, E.teamInk(team)]))));
+const inks = async () => Object.fromEntries((await E.book()).map((t) => [t.id, t.color]));
+const DIVISION = { Atlantic: 'Division Atlantique', Metropolitan: 'Division Métropolitaine', Central: 'Division Centrale', Pacific: 'Division Pacifique' };
 
 /* ---------- Chances d'un joueur ----------
    Réglages choisis en rejouant les 600 premiers matchs de 2026-27 :
@@ -330,6 +331,16 @@ return {
   stats: STATS, lines: LINES, picks: ['sog', 'pts', 'g', 'a', 'sv'], averages: ['pts', 'sog', 'sv'], positions: POSITIONS, time: 'toi',
   row, clock, more, teams, read, regular, forecast, chance, lineup, core, before, total: goals, inks,
   means: goalies,
+  // Trois qualifiés par division, puis les deux meilleurs des autres.
+  better: (a, b) => b.pts - a.pts || a.n - b.n || b.rw - a.rw,
+  places(rows) {
+    const first = Object.keys(DIVISION).map((d) => [DIVISION[d], rows.filter((r) => r.div === d).slice(0, 3)]), rest = rows.filter((r) => !first.some(([, l]) => l.includes(r)));
+    return [...first, ['Wild cards', rest.slice(0, 2)], ['Hors playoffs', rest.slice(2)]];
+  },
+  cols: [['Pts', (r) => String(r.pts)], ['V-D-P', (r) => `${r.w}-${r.l}-${r.otl}`], ['10 der.', (r) => r.ten]],
+  record: (r) => `${r.w}-${r.l}-${r.otl}, ${r.pts} pts`,
+  unit: 'Buts',
+  tableNote: 'Le numéro est le rang dans la conférence. Qualifiés : les trois premiers de chaque division et deux wild cards. V-D-P : victoires, défaites, défaites en prolongation.',
   kindOf: (pos) => ({ kind: pos === 'G' ? 'G' : 'S' }),
   mean: (v) => { const n = v.games || 1; return { n, pts: v.points / n, g: v.goals / n, a: v.assists / n, sog: v.shotsTotal / n, min: v.timeOnIcePerGame / 60, all: v.points }; },
   order: (a, b) => (a.kind === 'G') - (b.kind === 'G') || (b.mean?.all ?? b.mean?.n ?? -1) - (a.mean?.all ?? a.mean?.n ?? -1),
@@ -371,7 +382,7 @@ return {
     special: [[/(?:^|\s)(?:blanchissages?|shut ?outs?)(?=\s|$)/, 'so'], [/(?:^|\s)(?:victoires?|gagne)(?=\s|$)/, 'won'], [/(?:^|\s)(?:buteur|marque)(?=\s|$)/, 'g', 1], [/(?:^|\s)(?:triples?|hat ?trick|coup du chapeau)(?=\s|$)(?! ?double)/, 'g', 3]],
     nicknames: NICKNAMES,
     title: 'Hockey',
-    placeholder: 'Joueur, ou « McDavid 3 tirs »',
+    placeholder: 'Joueur, équipe ou pari',
     examples: ['McDavid 1 point', 'Matthews buteur', 'Vasilevskiy 25 arrêts'],
     footer: ['Données ESPN, match par match depuis 1993-94. Présaison exclue. Dates américaines.'],
     starsTitle: 'Meilleurs pointeurs',
