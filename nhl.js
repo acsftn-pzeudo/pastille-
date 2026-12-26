@@ -1,0 +1,402 @@
+'use strict';
+/* La NHL : ses stats, son calcul des chances, ses textes. Le reste (calendrier, écrans) est dans ligue.js.
+   Joueurs de champ et gardiens n'ont pas les mêmes stats : voir SPORTS.nhl.kinds, tout en bas. */
+league({ key: 'nhl', label: 'NHL', path: 'hockey/nhl', uid: 90, size: 32, opens: [8, 25], saved: 'jour-nhl', playoffs: 'Playoffs' }, (E) => {
+const { total, several, once, leagueMean, solve, absent, flips } = E;
+
+const yesNo = (yes, no) => ({ fixed: 1, show: (v) => (v ? yes : no) });
+const SKATER = {
+  pts: { chip: 'Points', one: 'point', many: 'points', def: 1, get: (g) => g.pts },
+  g: { chip: 'Buts', one: 'but', many: 'buts', def: 1, get: (g) => g.g },
+  a: { chip: 'Passes', one: 'passe', many: 'passes', def: 1, get: (g) => g.a },
+  sog: { chip: 'Tirs cadrés', one: 'tir cadré', many: 'tirs cadrés', def: 2, get: (g) => g.sog },
+  ppp: { chip: 'Supériorité', one: 'point en supériorité', many: 'points en supériorité', def: 1, title: 'Points en supériorité', get: (g) => g.ppp },
+  toi: { chip: 'Temps de glace', one: 'minute de glace', many: 'minutes de glace', def: 18, get: (g) => (g.sv == null ? g.toi : null) },
+  pim: { chip: 'Pénalités', one: 'minute de pénalité', many: 'minutes de pénalité', def: 2, title: 'Minutes de pénalité', get: (g) => g.pim },
+};
+const GOALIE = {
+  sv: { chip: 'Arrêts', one: 'arrêt', many: 'arrêts', def: 25, get: (g) => g.sv },
+  sa: { chip: 'Tirs subis', one: 'tir subi', many: 'tirs subis', def: 28, get: (g) => g.sa },
+  ga: { chip: 'Buts encaissés', one: 'but encaissé', many: 'buts encaissés', def: 3, get: (g) => g.ga },
+  won: { chip: 'Victoire', one: 'victoire', many: 'victoires', words: ['victoire', 'défaite'], title: 'Victoires', ...yesNo('Victoire', 'Défaite'), get: (g) => g.won },
+  so: { chip: 'Blanchissage', one: 'blanchissage', many: 'blanchissages', title: 'Blanchissages', ...yesNo('Blanchissage', 'Au moins un but encaissé'), get: (g) => g.so },
+};
+const STATS = { ...SKATER, ...GOALIE };
+
+// L'ordre compte : les expressions longues passent avant « tirs », « buts » et « points ».
+const ALIASES = [
+  ['ppp', '(?:points?|pts?) en (?:superiorite|avantage)(?: numerique)?|ppp'], ['pim', 'min(?:ute)?s? de penalites?|penalites?|pim'],
+  ['toi', '(?:min(?:ute)?s? de |temps de )glace|minutes?|mins?'], ['sa', 'tirs? (?:subis?|recus?)'], ['ga', 'buts? (?:encaisses?|contre)'],
+  ['sv', 'arrets?|saves?'], ['sog', 'tirs?(?: cadres?| au but)?|shots?|sog'], ['g', 'buts?|goals?'],
+  ['a', 'passes? decisives?|passes?|pas|assists?|ast|aides?'], ['pts', 'points?|pts?'],
+];
+const NICKNAMES = { ovi: 'ovechkin', mcjesus: 'connor mcdavid', sid: 'sidney crosby', 'sid the kid': 'sidney crosby', vasy: 'vasilevskiy', nate: 'nathan mackinnon', kuch: 'kucherov', pasta: 'pastrnak', bob: 'bobrovsky' };
+const POSITIONS = { C: 'centre', LW: 'ailier gauche', RW: 'ailier droit', W: 'ailier', F: 'attaquant', D: 'défenseur', G: 'gardien' };
+
+/* ---------- Lecture des données ESPN ---------- */
+const count = (t) => (/^-?\d/.test(t ?? '') ? Number.parseInt(t, 10) : null);
+const ice = (t) => { const [m, s] = String(t ?? '').split(':').map(Number); return m || s ? m + (s || 0) / 60 : null; }; // « 21:30 » ; absent avant 1997
+function row(text) {
+  const n = (k) => count(text(k)), min = ice(text('timeOnIcePerGame')), time = { min, toi: min && Math.floor(min) };
+  if (text('saves') != null) {
+    const decided = ['wins', 'losses', 'ties', 'overtimeLosses'].some((k) => n(k) > 0);
+    return { ...time, sv: n('saves'), sa: n('shotsAgainst'), ga: n('goalsAgainst'), won: decided ? Number(n('wins') > 0) : null, so: Number(n('shutouts') > 0), start: n('gameStarted') > 0 };
+  }
+  return { ...time, g: n('goals'), a: n('assists'), pts: n('points'), sog: n('shotsTotal'), pm: n('plusMinus'), pim: n('penaltyMinutes'), ppp: n('powerPlayGoals') + n('powerPlayAssists'), gwg: n('gameWinningGoals') };
+}
+
+const PERIODS = ['1er tiers', '2e tiers', '3e tiers'];
+const periodName = (n, po) => PERIODS[n - 1] || (n > 4 && !po ? 'Tirs au but' : 'Prolongation');
+// En direct, ESPN donne le chrono dans l'état du match ; terminé, seulement la façon dont il a fini.
+function clock({ type, period, displayClock }) {
+  if (type.state === 'post') return { OT: 'Terminé, prol.', SO: 'Terminé, t.a.b.' }[type.altDetail] || 'Terminé';
+  if (type.state !== 'in' || !period) return '';
+  const name = periodName(period);
+  return type.name === 'STATUS_END_PERIOD' ? `Fin ${name}` : `${name}${period < 5 && displayClock && displayClock !== '0:00' ? ` ${displayClock}` : ''}`;
+}
+
+// Cote américaine (-125, +105) en probabilité, marge du bookmaker enlevée.
+const implied = (o) => { const v = Number(String(o ?? '').replace(/^even$/i, '100')); return v ? (v < 0 ? -v / (100 - v) : 100 / (100 + v)) : null; };
+const fair = (a, b) => { const [x, y] = [implied(a), implied(b)]; return x && y ? x / (x + y) : null; };
+function more(comp, odds) {
+  const net = (where) => {
+    const p = comp.competitors.find((c) => c.homeAway === where)?.probables?.find((x) => x.name === 'probableStartingGoalie');
+    return p?.athlete ? { id: String(p.athlete.id), sure: /confirmed/i.test(p.status?.type || p.status?.name || '') } : null;
+  };
+  const { moneyline: ml, total: t } = odds || {};
+  return { nets: [net('away'), net('home')], win: fair(ml?.home?.close?.odds, ml?.away?.close?.odds), over: fair(t?.over?.close?.odds, t?.under?.close?.odds) };
+}
+
+function teams(data) {
+  const names = Object.fromEntries(data.categories.map((c) => [c.name, c.names]));
+  return Object.fromEntries(data.teams.map((t) => {
+    const v = Object.fromEntries(t.categories.flatMap((c) => (names[c.name] || []).map((n, i) => [n, c.values[i]]))), n = v.games || 1;
+    return [t.team.id, {
+      own: { n, g: v.avgGoals, sog: v.shotsTotal / n, pp: v.powerPlayPct, pk: v.penaltyKillPct },
+      opp: { g: v.avgGoalsAgainst, sog: v.shotsAgainst / n, sv: (v.shotsTotal - v.goals) / n, ppp: 100 - v.penaltyKillPct },
+    }];
+  }));
+}
+
+const table = (data) => { // ligne par ligne, avec le nom des colonnes
+  const names = Object.fromEntries(data.categories.map((c) => [c.name, c.names]));
+  return data.athletes.map(({ athlete, categories }) => ({ athlete, v: Object.fromEntries(categories.flatMap((c) => names[c.name].map((n, i) => [n, c.totals[i]]))) }));
+};
+// Les gardiens ne sont pas dans les stats d'équipe d'ESPN : on prend ceux de toute la ligue.
+const goalies = () => once('gardiens', 36e5, async () => new Map(table(await getJSON(`${E.V3}/statistics/byathlete?limit=110&isqualified=false&sort=defensive.saves:desc`)).filter((x) => x.athlete.position?.abbreviation === 'G').map(({ athlete, v }) => {
+  const n = Number(v.games) || 1;
+  return [athlete.id, { n, sv: v.saves / n, sa: v.shotsAgainst / n, ga: v.goalsAgainst / n, pct: (100 * v.saves) / (v.shotsAgainst || 1) }];
+})));
+const inks = () => once('couleurs', 864e5, async () => Object.fromEntries((await getJSON(`${E.SITE}/teams?limit=32`)).sports[0].leagues[0].teams.map(({ team }) => [team.id, E.teamInk(team)])));
+
+/* ---------- Chances d'un joueur ----------
+   Réglages choisis en rejouant les 600 premiers matchs de 2026-27 :
+   - moyenne du joueur cette saison, complétée par la saison passée (comptée comme 40 matchs), qui aide nettement ;
+   - corrigée de son temps de glace sur les 5 derniers matchs ;
+   - corrigée de l'équipe en face (tirs ou buts encaissés), de 2 % à domicile, de 5 % si l'équipe a joué la veille ;
+   - buts : surtout tirs attendus x adresse sur deux saisons, plus stable que les buts eux-mêmes ;
+   - loi de Poisson, un peu élargie pour les tirs et les arrêts.
+   Essayés et écartés parce qu'ils n'apportaient rien : coéquipiers absents, gardien en face, attaque de l'équipe. */
+const LINES = { sog: { step: 1, from: 2 }, pts: { step: 1, from: 1 }, g: { step: 1, from: 1 }, a: { step: 1, from: 1 }, sv: { step: 1, from: 15 }, ppp: { step: 1, from: 1 } };
+const USUAL = { D: { pts: 0.356, g: 0.081, a: 0.274, sog: 1.27, ppp: 0.06, min: 19.2 }, F: { pts: 0.525, g: 0.221, a: 0.304, sog: 1.655, ppp: 0.13, min: 15.2 } };
+const SAVES = 0.892; // part des tirs arrêtés dans la ligue
+const wide = { sog: (m) => m * (1 + 0.05 * m), sv: (m) => 1.7 * m }; // variance ; les autres stats suivent une loi de Poisson
+
+// La saison passée ne change plus : gardée sur l'appareil, elle n'est téléchargée qu'une fois.
+let past = {};
+async function before() {
+  const year = E.CURRENT - 1;
+  past = await once('avant', 864e5, async () => {
+    const saved = store.get('nhl-avant', null);
+    if (saved?.year === year) return saved.list;
+    const data = await getJSON(`${E.V3}/statistics/byathlete?season=${year}&seasontype=2&limit=600&isqualified=false&sort=offensive.shotsTotal:desc`);
+    const list = Object.fromEntries(table(data).map(({ athlete, v }) => {
+      const n = Number(v.games) || 1, per = (x) => Math.round((1000 * x) / n) / 1000;
+      return [athlete.id, { n, pts: per(v.points), g: per(v.goals), a: per(v.assists), sog: per(v.shotsTotal), ppp: per(Number(v.powerPlayGoals) + Number(v.powerPlayAssists)), min: Math.round(10 * ice(v.timeOnIcePerGame)) / 10 }];
+    }));
+    store.set('nhl-avant', { year, list });
+    return list;
+  }).catch(() => ({})); // sans elle, on complète avec la moyenne du poste
+}
+
+const regular = (p) => (p.kind === 'G' ? p.games.filter((x) => x.start).length >= 5 : p.games.length >= 8 && total(p.games.slice(-10).map((x) => x.min)) / Math.min(10, p.games.length) >= 14);
+// Écart d'une équipe à la moyenne de la ligue, prudent en début de saison.
+const versus = (m, id, side, k) => { const mu = leagueMean(m.league, side, k), t = m.league[id]; return (t.own.n * t[side][k] + 10 * mu) / (t.own.n + 10) / mu; };
+const tiredTeam = (g, m, side) => m.players.some((q) => q.side === side && g.date - q.games.at(-1).date < 36 * 36e5);
+
+function forecast(g, m, p, k) {
+  const [us, foe] = p.side ? [g.home.id, g.away.id] : [g.away.id, g.home.id], near = p.side ? 1 : -1;
+  if (k === 'sv') {
+    const faced = total(p.games.map((x) => x.sa)), saved = total(p.games.map((x) => x.sv));
+    const mean = 0.98 * ((saved + 1500 * SAVES) / (faced + 1500)) * leagueMean(m.league, 'own', 'sog') * (versus(m, us, 'opp', 'sog') * versus(m, foe, 'own', 'sog')) ** 0.8 * (1 - 0.02 * near);
+    return { mean, spread: wide.sv(mean) };
+  }
+  const n = p.games.length, usual = USUAL[p.pos === POSITIONS.D ? 'D' : 'F'], last = past[p.id];
+  const rate = (s) => {
+    const start = last ? (last.n * last[s] + 20 * usual[s]) / (last.n + 20) : usual[s];
+    let sum = 40 * start, weight = 40;
+    p.games.forEach((x, i) => { const w = 0.5 ** ((n - 1 - i) / 60); sum += w * x[s]; weight += w; });
+    return sum / weight;
+  };
+  let mean = rate(k);
+  if (k === 'g') {
+    const all = (s) => total(p.games.map((x) => x[s])) + (last ? last[s] * last.n : 0);
+    mean = 0.3 * mean + 0.7 * rate('sog') * ((all('g') + (300 * usual.g) / usual.sog) / (all('sog') + 300));
+  }
+  const lately = p.games.slice(-5), shots = k === 'sog';
+  mean *= (total(lately.map((x) => x.min)) / lately.length / rate('min')) ** (shots ? 0.6 : 1);
+  mean *= shots ? versus(m, foe, 'opp', 'sog') : versus(m, foe, 'opp', 'g') ** 0.5;
+  mean *= 1 + 0.02 * near;
+  if (!shots && tiredTeam(g, m, p.side)) mean *= 0.95;
+  return { mean, spread: wide[k]?.(mean) ?? mean };
+}
+function chance({ mean, spread }, n) {
+  if (n <= 0) return 1;
+  if (!(mean > 0)) return 0.001;
+  const r = spread > mean * 1.001 ? (mean * mean) / (spread - mean) : 0, q = r / (r + mean);
+  let p = r ? q ** r : Math.exp(-mean), below = 0;
+  for (let i = 0; i < n; i += 1) { below += p; p *= r ? ((i + r) / (i + 1)) * (1 - q) : mean / (i + 1); }
+  return Math.min(0.999, Math.max(0.001, 1 - below));
+}
+
+/* ---------- Buts et vainqueur d'un match ----------
+   Tous les scores possibles, buts attendus h et a, en partant du score sh - sa. À égalité, la prolongation ou les tirs
+   au but ajoutent un but. Les égalités sont un peu plus fréquentes que le hasard (1,3) : les équipes assurent le point. */
+function scores(h, a, sh = 0, sa = 0) {
+  const law = (m) => { const out = [Math.exp(-m)]; for (let i = 1; i < 15; i += 1) out.push((out[i - 1] * m) / i); return out; };
+  const H = law(h), A = law(a), out = { both: [], home: [], away: [], win: 0 };
+  const put = (k, n, p) => { out[k][n] = (out[k][n] || 0) + p; };
+  let sum = 0;
+  H.forEach((ph, i) => A.forEach((pa, j) => {
+    const x = sh + i, y = sa + j, tie = x === y, p = ph * pa * (tie ? 1.3 : 1);
+    sum += p;
+    put('both', x + y + (tie ? 1 : 0), p);
+    if (tie) { put('home', x, p / 2); put('home', x + 1, p / 2); put('away', y, p / 2); put('away', y + 1, p / 2); } else { put('home', x, p); put('away', y, p); }
+    out.win += tie ? p / 2 : x > y ? p : 0;
+  }));
+  const least = (k, n) => out[k].reduce((s, p, i) => (i >= n ? s + p : s), 0) / sum;
+  return { win: out.win / sum, least, mean: (k) => out[k].reduce((s, p, i) => s + i * p, 0) / sum };
+}
+// Buts attendus : on cherche ceux qui redonnent la ligne et les cotes des bookmakers. Sans cotes, le total moyen de la
+// ligue (la force des équipes ne prédit pas mieux le total, testé) partagé selon l'attaque et la défense de chacun.
+const guesses = new Map();
+function expected(g, league = null) {
+  const name = [g.id, g.line, g.over, g.win, Boolean(league)].join('|');
+  if (guesses.has(name)) return guesses.get(name);
+  const mu = league ? leagueMean(league, 'own', 'g') : 3.1, force = (id, side) => (league ? ((league[id].own.n * league[id][side].g + 20 * mu) / (league[id].own.n + 20) / mu) ** 0.75 : 1);
+  let sum = 1.96 * mu, part = (1.02 * force(g.home.id, 'own') * force(g.away.id, 'opp')) / (1.02 * force(g.home.id, 'own') * force(g.away.id, 'opp') + 0.98 * force(g.away.id, 'own') * force(g.home.id, 'opp'));
+  const halve = (low, high, test) => { let [a, b] = [low, high]; for (let i = 0; i < 18; i += 1) { const mid = (a + b) / 2; if (test(mid)) a = mid; else b = mid; } return (a + b) / 2; };
+  for (let i = 0; i < 3 && (g.line || g.win); i += 1) {
+    if (g.line) sum = halve(2, 12, (x) => { const s = scores(x * part, x * (1 - part)), up = s.least('both', Math.floor(g.line) + 1), down = 1 - s.least('both', Math.ceil(g.line)); return up / (up + down) < (g.over || 0.5); });
+    if (g.win) part = halve(0.15, 0.85, (x) => scores(sum * x, sum * (1 - x)).win < g.win);
+  }
+  const s = scores(sum * part, sum * (1 - part));
+  const e = { h: sum * part, a: sum * (1 - part), total: s.mean('both'), home: s.mean('home'), away: s.mean('away'), line: g.line || 5.5, win: s.win, least: s.least, book: Boolean(g.line) };
+  guesses.set(name, e);
+  return e;
+}
+const goals = {
+  word: 'buts', expected, show: dec1, sum: (e) => dec1(e.total),
+  over: (e, who, n) => e.least(who, n),
+  marks(e, who) { const mid = Math.round(e[who === 'both' ? 'total' : who]); return (who === 'both' ? [-3, -2, -1, 0, 1, 2, 3, 4] : [-2, -1, 0, 1, 2, 3]).map((d) => mid + d).filter((n) => n > 0); },
+  note: (e) => (e.book ? 'Calculé à partir des cotes des bookmakers.' : 'Estimé avec la moyenne de la ligue et la force des équipes, pas encore de cotes des bookmakers.') + ' Prolongation et tirs au but comptent pour un but.',
+};
+function dec1(v) { return dec(v); } // dec vient d'app.js, chargé après ce fichier
+
+/* ---------- Avant le match : gardiens et absents ---------- */
+const weight = (p) => (p.mean ? p.mean.pts + p.mean.sog / 2 : -1);
+// Les 9 joueurs de champ les plus en vue de chaque équipe, les absents de ce niveau, et deux gardiens : le titulaire probable d'abord.
+function core(list, g, side) {
+  const field = list.filter((p) => p.kind !== 'G' && p.mean?.n >= 8 && p.mean.min >= 13).sort((a, b) => weight(b) - weight(a));
+  const fit = (p) => !['Absent', 'Suspendu'].includes(p.out), top = field.filter(fit).slice(0, 9), bar = weight(top.at(-1) || {});
+  const named = g.nets?.[side], nets = list.filter((p) => p.kind === 'G' && (p.id === named?.id || (fit(p) && p.mean))).sort((a, b) => (b.id === named?.id) - (a.id === named?.id) || (b.mean?.n || 0) - (a.mean?.n || 0)).slice(0, 2);
+  return [...top, ...field.filter((p) => !fit(p) && weight(p) >= bar).slice(0, 4),
+    ...nets.map((p, i) => ({ ...p, bench: i > 0, out: i > 0 || named?.sure ? null : 'À confirmer' }))];
+}
+function netsCard(g, m) {
+  const block = (t, side) => {
+    const list = m.players.filter((p) => p.side === side && p.kind === 'G').sort((a, b) => a.bench - b.bench), on = list.find((p) => !absent(p));
+    if (!list.length) return null;
+    const choose = (id) => { list.forEach((p) => { if (p.bench === (p.id !== id)) flips.delete(p.id); else flips.set(p.id, p.id !== id); }); redraw(); };
+    const what = !on ? '' : flips.has(on.id) ? 'choisi par toi' : g.nets?.[side]?.sure ? 'confirmé' : g.nets?.[side] ? 'attendu, pas encore confirmé' : 'le plus utilisé, rien d\'annoncé';
+    return h('div', { class: 'keeper' }, h('div', { class: 'x-head' }, teamCrest(t), h('h3', null, on ? on.name : t.name)),
+      on && h('p', { class: 'note' }, `${dec(total(on.games.map((x) => x.sv)) / on.games.length)} arrêts par match, ${dec((100 * total(on.games.map((x) => x.sv))) / total(on.games.map((x) => x.sa)))} % des tirs arrêtés. ${what[0].toUpperCase()}${what.slice(1)}.`),
+      list.length > 1 && seg(`Gardien ${t.abbr}`, list.map((p) => [p.id, tail(p.name)]), on?.id, choose));
+  };
+  const both = [block(g.away, 0), block(g.home, 1)].filter(Boolean);
+  return both.length > 0 && h('section', { class: 'card stack' }, h('h2', null, 'Gardiens'), both);
+}
+const teamCrest = (t) => SPORTS.nhl.badge({ opp: t.abbr });
+const lineup = (g, m) => [netsCard(g, m), E.whoCard(m, m.players.filter((p) => p.kind !== 'G'), {
+  rank: weight, sub: (p) => `${dec(p.avg.sog)} tirs`,
+  note: 'Décoche un joueur pour le retirer des paris proposés. Au hockey, l\'absence d\'un coéquipier ne change pas assez les autres pour être comptée (testé sur la saison).',
+})];
+
+/* ---------- Feuille de match ---------- */
+const STRENGTH = { 'power-play': 'supériorité', 'short-handed': 'infériorité' };
+function read(data, r, sides, status) {
+  const players = {}, plays = data.plays || [], end = plays.at(-1), done = r.state === 'post', po = data.header.season?.type === 3;
+  const spent = (p) => (p.period.number - 1) * 1200 + 60 * (ice(p.clock?.displayValue) || 0); // le chrono du déroulé compte le temps joué
+  for (const t of data.boxscore?.players || []) {
+    const side = sides[t.team.id];
+    for (const { keys, athletes = [] } of t.statistics || []) {
+      for (const a of athletes) {
+        const v = Object.fromEntries(keys.map((k, i) => [k, a.stats?.[i]])), n = (k) => count(v[k]) || 0, min = ice(v.timeOnIce);
+        if (!min) continue; // sur la feuille, mais pas entré en jeu
+        const who = { name: a.athlete.displayName, short: a.athlete.shortName, side, min, toi: Math.floor(min), out: Boolean(a.ejected) };
+        players[a.athlete.id] = v.saves != null ? { ...who, kind: 'G', sv: n('saves'), sa: n('shotsAgainst'), ga: n('goalsAgainst'), won: null, so: null }
+          : { ...who, g: n('goals'), a: n('assists'), pts: n('goals') + n('assists'), sog: n('shotsTotal'), pm: n('plusMinus'), pim: n('penaltyMinutes'), hits: n('hits'), blk: n('blockedShots'), ppp: 0 };
+      }
+    }
+  }
+  const list = plays.filter((p) => p.type?.text === 'Goal' && (po || p.period.number < 5)).map((p) => {
+    const by = (role) => (p.participants || []).filter((x) => x.type === role).map((x) => ({ id: x.athlete.id, name: x.athlete.displayName }));
+    const how = p.strength?.abbreviation;
+    if (how === 'power-play') [...by('scorer'), ...by('assister')].forEach((x) => { if (players[x.id]) players[x.id].ppp += 1; });
+    return { id: p.id, at: `${p.period.number > 3 ? 'Prol.' : `${PERIODS[p.period.number - 1].slice(0, -6)}`} ${p.clock.displayValue}`, side: sides[p.team?.id], who: by('scorer')[0], from: by('assister'), home: p.homeScore, away: p.awayScore, how: STRENGTH[how] || '' };
+  }).filter((x) => x.who && x.side);
+  const at = done ? 3600 : end ? spent(end) : 0;
+  for (const side of ['home', 'away']) {
+    const nets = Object.values(players).filter((p) => p.kind === 'G' && p.side === side), last = nets.length > 1 && [...nets].sort((a, b) => b.min - a.min)[0];
+    nets.forEach((p) => {
+      if (done) { p.won = nets.length > 1 && p !== last ? null : Number(r[side] > r[side === 'home' ? 'away' : 'home']); p.so = Number(nets.length === 1 && p.ga === 0); }
+      else if (nets.length > 1 && p.min * 60 < at - 300 && p === last) p.out = true; // remplacé en cours de match
+    });
+  }
+  const both = Object.fromEntries((data.boxscore?.teams || []).map((t) => {
+    const v = Object.fromEntries((t.statistics || []).map((x) => [x.name, Number(x.displayValue)])), n = (k) => v[k] || 0;
+    return [t.homeAway, { sog: n('shotsTotal'), pp: n('powerPlayGoals'), pps: n('powerPlayOpportunities'), fo: Math.round(n('faceoffPercent')), hits: n('hits'), blk: n('blockedShots'), pim: n('penaltyMinutes'), gv: n('giveaways') }];
+  }));
+  const note = r.note || (r.state === 'in' && end ? clock({ ...status, period: end.period.number, displayClock: '' }) : '');
+  return { at, po, players, goals: list, teams: { ...r.teams, ...both }, note };
+}
+// Les buts, l'un après l'autre.
+function story(g, r, open) {
+  if (!r.goals.length) return null;
+  const shoot = r.state === 'post' && r.lines.home.length > 4 && !r.po && (r.home > r.away ? g.home : g.away);
+  return h('section', { class: 'card stack', 'data-k': 'goals' }, h('h2', null, 'Les buts'), h('div', { class: 'goals' }, r.goals.map((x) => h('button', { type: 'button', class: 'goal', 'data-k': `goal-${x.id}`, onclick: () => open(E.boxPerson(g, { ...x.who, side: x.side }), 'g', 1) },
+    teamCrest(g[x.side]), h('span', { class: 'txt' }, h('b', null, x.who.name), h('small', null, [x.at, x.how && `en ${x.how}`].filter(Boolean).join(', ')), x.from.length > 0 && h('small', null, `Passes : ${x.from.map((p) => tail(p.name)).join(', ')}`)),
+    h('b', { class: 'num g-score' }, `${x.away} - ${x.home}`)))),
+  shoot && h('p', { class: 'note' }, `${shoot.name} : victoire aux tirs au but.`));
+}
+
+/* La chance d'un pari pendant le match, vérifiée sur le déroulé de 220 matchs passés : quand elle annonce 57 % pour des tirs,
+   ça passe 57 % du temps. Moyenne d'avant-match x temps restant ; ce que le joueur a déjà fait ne prédit presque rien,
+   sauf pour les arrêts (l'équipe d'en face tire beaucoup ou peu ce soir-là). Les buts tombent plus vite en fin de match. */
+const early = (f) => Math.min(1, 3 * f); // au coup d'envoi, on part exactement de la chance d'avant-match
+function chanceNow(leg, r) {
+  if (leg.p == null || r?.state !== 'in') return null;
+  const up = leg.dir === 'over', need = up ? leg.n : leg.n + 1, first = up ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
+  const extra = r.at >= 3600, f = Math.min(1, r.at / 3600), span = r.po ? 1200 : 300;
+  let c;
+  if (leg.t === 'g') {
+    const { who } = leg, here = who === 'both' ? r.home + r.away : r[who];
+    if (here >= need) c = 1;
+    else if (extra) c = here + 1 < need ? 0 : who === 'both' ? 1 : 0.5; // un seul but, il finit le match
+    else {
+      const law = (x) => (who === 'both' ? scores(x / 2, x / 2) : scores(x, 3.05)).least(who === 'both' ? who : 'home', need);
+      const x = solve(`${who}|${need}|${first}`, 0.2, 15, (v) => law(v) < first), left = (1 - f) * (1 + 0.1 * early(f));
+      const own = who === 'both' ? x / 2 : x, foe = who === 'both' ? x / 2 : 3.05;
+      c = (who === 'away' ? scores(foe * left, own * left, r.home, r.away) : scores(own * left, foe * left, r.home, r.away)).least(who, need);
+    }
+  } else {
+    if (!LINES[leg.k]) return null;
+    const line = r.players[leg.id], v = line ? STATS[leg.k].get(line) || 0 : 0;
+    if (v >= need) c = 1;
+    else if (line?.out) c = 0;
+    else {
+      const m = solve(`${leg.k}|${need}|${first}`, 0.01, need * 4 + 4, (x) => chance({ mean: x, spread: wide[leg.k]?.(x) ?? x }, need) < first);
+      const left = extra ? (span - ((r.at - 3600) % span)) / 7200 : 1 - f + (leg.k === 'sog' || leg.k === 'sv' ? 0.02 : 0.04) * early(f); // une part des matchs va en prolongation
+      const mean = left * (leg.k === 'sv' ? (1 - 0.3 * f) * m + 0.3 * v : m);
+      c = chance({ mean, spread: leg.k === 'sv' ? (1.7 - 0.3 * early(f)) * mean : wide[leg.k]?.(mean) ?? mean }, need - v);
+    }
+  }
+  return up ? c : 1 - c;
+}
+function win(g, r, state) {
+  if (state === 'pre') return g.win ? { home: g.win, text: 'Chance de gagner, selon les cotes' } : null;
+  if (state !== 'in' || !r) return null;
+  if (r.at >= 3600) return r.home === r.away ? { home: 0.5, text: 'Chance de gagner, estimée' } : null;
+  const e = expected(g), f = r.at / 3600, left = (1 - f) * (1 + 0.1 * early(f));
+  return { home: Math.min(0.995, Math.max(0.005, scores(e.h * left, e.a * left, r.home, r.away).win)), text: 'Chance de gagner, estimée' };
+}
+
+const sum = (k) => (list) => { const v = list.map(STATS[k].get).filter((x) => x != null); return v.length ? String(total(v)) : '–'; };
+const mean = (k) => (list) => average(list, STATS[k].get);
+const share = (list) => { const l = list.filter((x) => x.sa != null), shots = total(l.map((x) => x.sa)); return shots ? `${dec((100 * total(l.map((x) => x.sv))) / shots)} %` : '–'; };
+const dash = (v) => v ?? '–';
+const of = (p) => (p.kind === 'G' ? ['sv', Math.max(1, Math.floor(p.mean?.sv || 25))] : ['pts', 1]);
+
+return {
+  stats: STATS, lines: LINES, picks: ['sog', 'pts', 'g', 'a', 'sv'], averages: ['pts', 'sog', 'sv'], positions: POSITIONS, time: 'toi',
+  row, clock, more, teams, read, regular, forecast, chance, lineup, core, before, total: goals, inks,
+  means: goalies,
+  kindOf: (pos) => ({ kind: pos === 'G' ? 'G' : 'S' }),
+  mean: (v) => { const n = v.games || 1; return { n, pts: v.points / n, g: v.goals / n, a: v.assists / n, sog: v.shotsTotal / n, min: v.timeOnIcePerGame / 60, all: v.points }; },
+  order: (a, b) => (a.kind === 'G') - (b.kind === 'G') || (b.mean?.all ?? b.mean?.n ?? -1) - (a.mean?.all ?? a.mean?.n ?? -1),
+  summary: ({ kind, mean: v }) => (kind === 'G' ? `Gardien · ${dec(v.sv)} arrêts · ${dec(v.pct)} %` : `${v.all} pt${v.all > 1 ? 's' : ''} en ${v.n} matchs`),
+  openWith: of,
+
+  solo: 'g',
+  soloTitle: 'Buteurs les plus probables',
+  soloNote: 'Marquer reste rare, même pour les meilleurs : en rejouant 63 jours de cette saison, les 5 premiers buteurs du jour marquaient 39 % du temps.',
+  tops: { pts: ['offensive', 'points'], g: ['offensive', 'goals'], a: ['offensive', 'assists'], sog: ['offensive', 'shotsTotal'], sv: ['defensive', 'saves'], won: ['general', 'wins'] },
+  topValue: (p) => String(p.value),
+  topBet: (k, p) => ({ stat: k, n: k === 'won' ? 1 : Math.max(1, Math.floor(p.value / (p.games || 1))), dir: 'over' }),
+
+  profiles: [
+    { k: 'sog', who: 'Tireurs', min: 2, word: 'tirs cadrés' },
+    { k: 'pts', of: 'g', who: 'Buteurs et passeurs', min: 0.5, text: (t, v, place) => `${several(t) ? 'Les' : 'Le'} ${t.name} encaisse${several(t) ? 'nt' : ''} ${v} buts par match, ${place} plus gros total des 32 équipes.` },
+    { k: 'ppp', who: 'Joueurs de supériorité', min: 0.15, text: (t, v, place) => `${several(t) ? 'Les' : 'Le'} ${t.name} encaisse${several(t) ? 'nt' : ''} un but sur ${v} % des supériorités adverses, ${place} plus fort taux des 32 équipes.` },
+    { k: 'sv', who: 'Gardien', min: 1, text: (t, v, place) => `Contre ${several(t) ? 'les' : 'le'} ${t.name}, les gardiens font ${v} arrêts par match, ${place} plus gros total des 32 équipes.` },
+  ],
+  duel: [['Buts marqués', 'own', 'g', 1], ['Buts encaissés', 'opp', 'g', -1], ['Tirs cadrés', 'own', 'sog', 1], ['Tirs subis', 'opp', 'sog', -1], ['Supériorités réussies', 'own', 'pp', 1, ' %'], ['Infériorités tenues', 'own', 'pk', 1, ' %']],
+  method: 'Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent et de l\'équipe en face. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute. Même à 80 %, ça rate 1 fois sur 5.',
+  claim: 'En rejouant 63 jours de cette saison, les 10 premiers paris de la liste passaient à 83 % en Prudent, 77 % en Moyen et 65 % en Osé.',
+
+  win,
+  preview: (g) => (g.line ? `${dec(expected(g).total)} buts attendus` : null),
+  periods: { count: 3, title: 'Score par tiers-temps', extra: (i, r) => (i && !r.po ? 'TAB' : `P${i ? i + 1 : ''}`) },
+  duels: [['pts', 'Points'], ['sog', 'Tirs'], ['sv', 'Arrêts']],
+  versus: [['sog', 'Tirs cadrés', ''], ['pp', 'Buts en supériorité', ''], ['pps', 'Supériorités obtenues', ''], ['fo', 'Mises au jeu gagnées', '%'], ['hits', 'Mises en échec', ''], ['blk', 'Tirs bloqués', ''], ['gv', 'Palets perdus', '', true], ['pim', 'Minutes de pénalité', '', true]],
+  story,
+  box: [
+    { title: 'Joueur', keep: (p) => p.kind !== 'G', sort: (a, b) => b.pts - a.pts || b.g - a.g || b.sog - a.sog || b.min - a.min, cols: [['Pts', 'pts'], ['B', 'g'], ['P', 'a'], ['Tirs', 'sog']], sub: (p) => `${p.toi} min${p.out ? ', exclu' : ''}`, say: (p) => `${p.pts} points, ${p.g} buts, ${p.a} passes, ${p.sog} tirs, ${p.toi} minutes`, bet: () => ['pts', 1] },
+    { title: 'Gardien', keep: (p) => p.kind === 'G', sort: (a, b) => b.min - a.min, cols: [['Arr', 'sv'], ['Tirs', 'sa'], ['Enc', 'ga']], sub: (p) => `${p.toi} min${p.out ? ', remplacé' : ''}`, say: (p) => `${p.sv} arrêts sur ${p.sa} tirs, ${p.toi} minutes`, bet: (p) => ['sv', Math.max(1, p.sv)] },
+  ],
+
+  sport: {
+    main: ['pts', 'g', 'a', 'sog', 'ppp', 'toi', 'pim'],
+    firstBet: { stat: 'pts', n: 1, dir: 'over' },
+    aliases: ALIASES,
+    special: [[/(?:^|\s)(?:blanchissages?|shut ?outs?)(?=\s|$)/, 'so'], [/(?:^|\s)(?:victoires?|gagne)(?=\s|$)/, 'won'], [/(?:^|\s)(?:buteur|marque)(?=\s|$)/, 'g', 1], [/(?:^|\s)(?:triples?|hat ?trick|coup du chapeau)(?=\s|$)(?! ?double)/, 'g', 3]],
+    nicknames: NICKNAMES,
+    title: 'Hockey',
+    placeholder: 'Joueur, ou « McDavid 3 tirs »',
+    examples: ['McDavid 1 point', 'Matthews buteur', 'Vasilevskiy 25 arrêts'],
+    footer: ['Données ESPN, match par match depuis 1993-94. Présaison exclue. Dates américaines.'],
+    starsTitle: 'Meilleurs pointeurs',
+    goal: ['but', 'buts'],
+    bench: 1200, // un joueur sans présence après un tiers-temps ne jouera sans doute pas
+    chanceNow,
+    headline: [['Points', mean('pts')], ['Buts', mean('g')], ['Passes', mean('a')], ['Tirs', mean('sog')]],
+    columns: E.columns([['Min', (g) => dash(g.toi)], ['Pts', (g) => g.pts], ['B', (g) => g.g], ['P', (g) => g.a], ['Tirs', (g) => dash(g.sog)], ['+/−', (g) => (g.pm > 0 ? `+${g.pm}` : String(dash(g.pm)).replace('-', '−'))], ['Sup', (g) => g.ppp], ['Pén', (g) => dash(g.pim)], ['But V', (g) => dash(g.gwg)]]),
+    career: [['Pts', sum('pts')], ['B', sum('g')], ['P', sum('a')], ['Tirs', mean('sog')], ['Min', mean('toi')]],
+    kinds: {
+      S: { stats: SKATER },
+      G: {
+        stats: GOALIE, main: Object.keys(GOALIE), firstBet: { stat: 'sv', n: 25, dir: 'over' },
+        headline: [['Arrêts', mean('sv')], ['Encaissés', mean('ga')], ['Arrêtés', share], ['Victoires', sum('won')]],
+        columns: E.columns([['Min', (g) => dash(g.toi)], ['Arr', (g) => g.sv], ['Tirs', (g) => g.sa], ['Enc', (g) => g.ga], ['%', (g) => (g.sa ? dec((100 * g.sv) / g.sa) : '–')], ['Rôle', (g) => (g.start ? 'Titulaire' : 'Remplaçant')]]),
+        career: [['Vic', sum('won')], ['Arr', mean('sv')], ['Enc', mean('ga')], ['%', share], ['Bl', sum('so')]],
+        extra: { key: 'start', label: 'Rôle', options: [['all', 'Titulaire + remplaçant'], ['yes', 'Titulaire'], ['no', 'Entré en cours de match']], test: (g, v) => (v === 'yes') === g.start },
+      },
+    },
+  },
+};
+});
+// Un gardien ou un joueur de champ garde tout du hockey, sauf ce qui lui est propre.
+for (const [k, own] of Object.entries(SPORTS.nhl.kinds)) {
+  const { extra, ...rest } = own;
+  SPORTS.nhl.kinds[k] = Object.assign(Object.create(SPORTS.nhl), rest, extra && { filters: [...SPORTS.nhl.filters, extra] });
+}

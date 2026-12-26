@@ -1,7 +1,7 @@
 {
-  "name": "CoteCote, stats NBA et tennis",
+  "name": "CoteCote, stats NBA, NHL et tennis",
   "short_name": "CoteCote",
-  "description": "Cherche un joueur NBA, ATP ou WTA, choisis une stat, vois match par match si ça passe.",
+  "description": "Cherche un joueur NBA, NHL, ATP ou WTA, choisis une stat, vois match par match si ça passe.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

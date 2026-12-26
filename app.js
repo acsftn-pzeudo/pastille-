@@ -1,6 +1,6 @@
 'use strict';
 /* Partie commune : recherche, réglages, récap, graphique, tableaux.
-   Tout ce qui dépend du sport est dans nba.js et tennis.js (objet SPORTS). */
+   Tout ce qui dépend du sport est dans l'objet SPORTS : ligue.js (nba.js, nhl.js) et tennis.js. */
 
 const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’`]/g, "'").trim();
 const dec = (v) => v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -28,8 +28,8 @@ function parseQuery(raw, key) {
   const sport = SPORTS[key];
   const clean = (s) => { const n = s.replace(/\s+/g, ' ').trim(); return sport.nicknames[n] || n; };
   const base = plain(raw);
-  for (const [re, stat] of sport.special) {
-    if (re.test(base)) return { name: clean(base.replace(re, ' ')), bet: { stat, n: sport.stats[stat].fixed, dir: 'over' } };
+  for (const [re, stat, n = sport.stats[stat].fixed] of sport.special) {
+    if (re.test(base)) return { name: clean(base.replace(re, ' ')), bet: { stat, n, dir: 'over' } };
   }
   // « 10pts » devient « 10 pts », sans toucher à « 3pts » quand il suit déjà un nombre (« 5 3pts »).
   const text = base.replace(/(^|\s)(\d{1,3})(\+?)(?=[a-z%])(?!(?:ers?|res?|eres?)(?![a-z]))/g, (all, pre, n, plus, at, whole) => (/\d\+?$/.test(whole.slice(0, at)) ? all : `${pre}${n}${plus} `));
@@ -47,13 +47,14 @@ function parseQuery(raw, key) {
 
 /* ---------- État ---------- */
 const MAX_N = 400;
-const TABS = { suivis: 'Suivis', nba: 'Basket', tennis: 'Tennis', paris: 'Paris' };
+const TABS = { suivis: 'Suivis', nba: 'Basket', nhl: 'Hockey', tennis: 'Tennis', paris: 'Paris' };
 const S = {
   root: 'nba', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
   bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null,
   editing: false, push: false, rootY: 0, again: null,
 };
-const sport = () => SPORTS[S.sport];
+// Au hockey, un gardien n'a pas les stats d'un joueur de champ : kinds donne la version du sport qui lui convient.
+const sport = () => SPORTS[S.sport].kinds?.[S.player?.kind] || SPORTS[S.sport];
 const stats = () => sport().stats;
 const stat = () => stats()[S.bet.stat];
 
@@ -129,7 +130,7 @@ function goTab(root) {
 function setSport(key) {
   if (key === S.sport) return;
   S.sport = key;
-  S.bet = { ...sport().firstBet };
+  S.bet = { ...SPORTS[key].firstBet };
 }
 // Ouvre un joueur depuis l'interface : le bouton retour ramène à l'écran d'avant.
 function visit(key, p, bet, period = null) {
@@ -159,6 +160,7 @@ async function openPlayer(id, bet, period, hint) {
     if (token !== S.token) return;
     const { player } = data;
     Object.assign(S, { player, data, seasons: data.seasons, recent: data.recent });
+    if (!Object.hasOwn(stats(), S.bet.stat)) S.bet = { ...sport().firstBet };
     if (player.photo?.then) {
       const later = player.photo, key = S.sport;
       player.photo = hint?.photo || null;
@@ -662,7 +664,7 @@ function filtersSheet() {
   const row = (k, label, options) => h('label', { class: 'item' }, h('span', null, label),
     h('select', { 'data-k': `f-${k}`, class: active(k) ? 'on' : null, onchange: (e) => { S.filters = { ...S.filters, [k]: e.target.value }; S.showAll = false; render(); } },
       options.map(([v, t]) => h('option', { value: v, selected: v === (S.filters[k] || 'all') }, t))));
-  const teams = new Map((lastN() || S.sport === 'nba' ? [...S.recent, ...S.games] : S.games).map((g) => [g.opp, g.oppName]));
+  const teams = new Map((lastN() || sport().teams ? [...S.recent, ...S.games] : S.games).map((g) => [g.opp, g.oppName]));
   if (active('opp')) teams.set(S.filters.opp, oppName(S.filters.opp));
   const n = visible().length;
   return [
@@ -1045,7 +1047,7 @@ grab.addEventListener('pointermove', (e) => {
   if (now && !calm.matches) sheet.animate({ transform: [now, 'translateY(0)'] }, { duration: 300, easing: 'cubic-bezier(.2, .8, .2, 1)' });
 }));
 
-/* ---------- Recherche, dans les deux sports à la fois ---------- */
+/* ---------- Recherche, dans tous les sports à la fois ---------- */
 const input = $('q'), results = $('results');
 let options = [], picked = -1, timer, abort;
 
@@ -1126,7 +1128,7 @@ input.addEventListener('input', () => {
   if (!raw.trim()) { showRecents(); return; }
   const parsed = Object.fromEntries(Object.keys(SPORTS).map((key) => [key, parseQuery(raw, key)]));
   const here = parsed[S.sport];
-  if (!here.name && here.bet && S.player?.name) {
+  if (!here.name && here.bet && S.player?.name && Object.hasOwn(stats(), here.bet.stat)) {
     listOptions([['', [{ title: betName(here.bet), sub: `Appliquer à ${S.player.name}`, run: () => { closeDialogs(); S.bet = here.bet; render(); } }]]]);
     return;
   }
@@ -1170,10 +1172,11 @@ function fromHash() {
   }
   setSport(asked);
   S.root = Object.hasOwn(TABS, history.state?.from || '') ? history.state.from : asked;
-  const chosen = Object.hasOwn(stats(), q.get('stat')) ? q.get('stat') : sport().firstBet.stat;
+  const { stats: known, firstBet } = SPORTS[asked];
+  const chosen = Object.hasOwn(known, q.get('stat')) ? q.get('stat') : firstBet.stat;
   const raw = Number(q.get('n') || NaN);
-  const n = stats()[chosen].fixed ?? (Number.isInteger(raw) && raw >= 0 && raw <= MAX_N ? raw : stats()[chosen].def);
-  openPlayer(id, { stat: chosen, n, dir: q.get('sens') === 'under' && !stats()[chosen].fixed ? 'under' : 'over' }, q.get('p'), recentsOf(asked).find((p) => p.id === id));
+  const n = known[chosen].fixed ?? (Number.isInteger(raw) && raw >= 0 && raw <= MAX_N ? raw : known[chosen].def);
+  openPlayer(id, { stat: chosen, n, dir: q.get('sens') === 'under' && !known[chosen].fixed ? 'under' : 'over' }, q.get('p'), recentsOf(asked).find((p) => p.id === id));
 }
 history.scrollRestoration = 'manual';
 addEventListener('popstate', (e) => { if (e.hasUAVisualTransition) fromHash(); else move(S.player ? 'pop' : 'push', fromHash); });
@@ -1181,7 +1184,8 @@ darkMode.addEventListener('change', render);
 // Scores en direct tant que l'écran est ouvert.
 const tick = () => {
   if (document.hidden || finder.open) return;
-  if (S.root !== 'tennis') SPORTS.nba.tick();
+  const here = SPORTS[S.root] ? [SPORTS[S.player ? S.sport : S.root]] : Object.values(SPORTS); // Suivis et Paris : tous les sports
+  here.forEach((x) => x.tick?.());
   redraw();
 };
 setInterval(tick, 26e3);

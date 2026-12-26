@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CoteCote</title>
-  <meta name="description" content="Cherche un joueur NBA, ATP ou WTA, choisis une stat, vois match par match si ça passe.">
+  <meta name="description" content="Cherche un joueur NBA, NHL, ATP ou WTA, choisis une stat, vois match par match si ça passe.">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-title" content="CoteCote">
@@ -13,12 +13,13 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></symbol>
     <symbol id="i-nba" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6c3.6 3.4 3.6 9.4 0 12.8M18.4 5.6c-3.6 3.4-3.6 9.4 0 12.8"/></symbol>
+    <symbol id="i-nhl" viewBox="0 0 24 24"><path d="M5.2 3.5l8.5 13.3c.7 1.1 1.6 1.7 2.9 1.7h3.9M18.8 3.5l-8.5 13.3c-.7 1.1-1.6 1.7-2.9 1.7H3.5"/></symbol>
     <symbol id="i-tennis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M4.6 7c4.4.7 7 5.7 5.1 13.7M19.4 17c-4.4-.7-7-5.7-5.1-13.7"/></symbol>
     <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></symbol>
@@ -44,6 +45,7 @@
       <nav class="topnav" aria-label="Sections">
         <button type="button" data-tab="suivis">Suivis</button>
         <button type="button" data-tab="nba">Basket</button>
+        <button type="button" data-tab="nhl">Hockey</button>
         <button type="button" data-tab="tennis">Tennis</button>
         <button type="button" data-tab="paris">Paris</button>
       </nav>
@@ -59,6 +61,7 @@
     <div class="tabs">
       <button type="button" data-tab="suivis"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg><span>Suivis</span></button>
       <button type="button" data-tab="nba"><svg class="i" aria-hidden="true"><use href="#i-nba"/></svg><span>Basket</span></button>
+      <button type="button" data-tab="nhl"><svg class="i" aria-hidden="true"><use href="#i-nhl"/></svg><span>Hockey</span></button>
       <button type="button" data-tab="tennis"><svg class="i" aria-hidden="true"><use href="#i-tennis"/></svg><span>Tennis</span></button>
       <button type="button" data-tab="paris"><svg class="i" aria-hidden="true"><use href="#i-ticket"/></svg><span>Paris</span></button>
     </div>
@@ -83,9 +86,11 @@
 
   <div id="toast" class="toast" role="status" hidden></div>
   <div id="tip" role="status" hidden></div>
-  <script src="nba.js?v=7"></script>
-  <script src="tennis.js?v=7"></script>
-  <script src="paris.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="ligue.js?v=8"></script>
+  <script src="nba.js?v=8"></script>
+  <script src="nhl.js?v=8"></script>
+  <script src="tennis.js?v=8"></script>
+  <script src="paris.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

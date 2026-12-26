@@ -73,7 +73,7 @@ main { flex: 1; padding-block: 4px 24px; }
 .tabs, .findbtn { pointer-events: auto; background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px); box-shadow: var(--shadow), inset 0 0 0 .5px var(--axis); }
 .tabs { position: relative; display: flex; flex: 1; max-width: 400px; padding: 4px; border-radius: 30px; }
 .tabs button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; padding: 6px 4px 5px; border-radius: 26px; font-size: 11px; font-weight: 600; color: var(--ink); }
-.tabs::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 4); border-radius: 26px; background: color-mix(in srgb, var(--ink) 9%, transparent); transform: translateX(calc(var(--i, 0) * 100%)); }
+.tabs::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 5); border-radius: 26px; background: color-mix(in srgb, var(--ink) 9%, transparent); transform: translateX(calc(var(--i, 0) * 100%)); }
 .ready .tabs::before { transition: transform .38s var(--spring); }
 .tabs button { position: relative; }
 .tabs button[aria-current] { color: var(--tint); }
@@ -84,7 +84,7 @@ main { flex: 1; padding-block: 4px 24px; }
 .tabs, .tabs button, .tabs span, .findbtn, .ticket-slot { transition: max-width .38s var(--spring), width .38s var(--spring), height .38s var(--spring), max-height .3s var(--spring), padding .38s var(--spring), opacity .2s, transform .38s var(--spring); }
 .tabs span { max-height: 16px; overflow: hidden; }
 @media (max-width: 959px) and (min-height: 481px) {
-  .compact .tabs { max-width: 232px; }
+  .compact .tabs { max-width: 272px; }
   .compact .tabs button { padding: 8px 4px; }
   .compact .tabs span { max-height: 0; opacity: 0; }
   .compact .findbtn { width: 50px; height: 50px; }
@@ -545,6 +545,17 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .x-head { display: flex; align-items: center; gap: 10px; }
 .x-head .crest { --size: 32px; }
 .x-head h3 { font-size: 17px; }
+/* Hockey : les gardiens, puis les buts l'un après l'autre */
+.keeper { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.keeper + .keeper { padding-top: 14px; border-top: 1px solid var(--line); }
+.goals { display: grid; margin: -6px 0; }
+.goal { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 9px 0; text-align: left; }
+.goal + .goal { border-top: 1px solid var(--line); }
+.goal .crest { --size: 34px; }
+.goal .txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.goal small { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.goal .g-score { flex: none; font-size: 17px; white-space: nowrap; }
+.goal:active { opacity: .6; }
 .x-prof { display: grid; gap: 4px; }
 .x-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .x-names .chip { padding: 0 12px; font-size: 14px; }
