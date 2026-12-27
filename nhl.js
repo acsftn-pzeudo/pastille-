@@ -245,8 +245,9 @@ const lineup = (g, m) => [netsCard(g, m), E.whoCard(m, m.players.filter((p) => p
 /* ---------- Feuille de match ---------- */
 const STRENGTH = { 'power-play': 'supériorité', 'short-handed': 'infériorité' };
 function read(data, r, sides, status) {
-  const players = {}, plays = data.plays || [], end = plays.at(-1), done = r.state === 'post', po = data.header.season?.type === 3;
+  const players = {}, plays = data.plays || [], done = r.state === 'post', po = data.header.season?.type === 3;
   const spent = (p) => (p.period.number - 1) * 1200 + 60 * (ice(p.clock?.displayValue) || 0); // le chrono du déroulé compte le temps joué
+  const end = plays.reduce((a, p) => (!a || spent(p) >= spent(a) ? p : a), null); // la plus avancée : une action corrigée après coup arrive en fin de liste
   for (const t of data.boxscore?.players || []) {
     const side = sides[t.team.id];
     for (const { keys, athletes = [] } of t.statistics || []) {
@@ -259,7 +260,7 @@ function read(data, r, sides, status) {
       }
     }
   }
-  const list = plays.filter((p) => p.type?.text === 'Goal' && (po || p.period.number < 5)).map((p) => {
+  const list = plays.filter((p) => p.type?.text === 'Goal' && (po || p.period.number < 5)).sort((a, b) => spent(a) - spent(b)).map((p) => {
     const by = (role) => (p.participants || []).filter((x) => x.type === role).map((x) => ({ id: x.athlete.id, name: x.athlete.displayName }));
     const how = p.strength?.abbreviation;
     if (how === 'power-play') [...by('scorer'), ...by('assister')].forEach((x) => { if (players[x.id]) players[x.id].ppp += 1; });

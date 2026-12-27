@@ -232,7 +232,11 @@ function read(data, r, sides, status) {
     const v = Object.fromEntries((t.statistics || []).map((x) => [x.name, Number(x.displayValue)])), n = (k) => v[k] || 0;
     return [t.homeAway, { reb: n('totalRebounds'), fgp: n('fieldGoalPct'), tpp: n('threePointFieldGoalPct'), ast: n('assists'), to: n('totalTurnovers') || n('turnovers'), paint: n('pointsInPaint') }];
   }));
-  return { at: played(status), players, teams: { ...r.teams, ...both }, win: data.winprobability?.at(-1)?.homeWinPercentage ?? null };
+  // Chance de gagner selon ESPN à l'action la plus avancée : en direct, une action corrigée après coup se retrouve en fin de liste.
+  const at = played(status), when = new Map((data.plays || []).map((p) => [p.id, played({ period: p.period?.number, displayClock: p.clock?.displayValue })]));
+  let win = null, top = at - 45; // plus ancienne que 45 secondes, elle ne vaut plus rien
+  for (const w of data.winprobability || []) { const t = when.get(w.playId); if (t >= top) { top = t; win = w.homeWinPercentage; } }
+  return { at, players, teams: { ...r.teams, ...both }, win };
 }
 
 /* La chance d'un pari pendant le match, vérifiée sur le déroulé de 260 matchs passés (362 000 situations) :
