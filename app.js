@@ -536,6 +536,29 @@ function setSky() {
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.dataset.base ||= m.content; m.content = color || m.dataset.base; });
 }
 
+/* ---------- Nouveautés ----------
+   Une carte sur l'accueil après une mise à jour, qui disparaît une fois ouverte. NEWS_AT : à augmenter quand la liste change. */
+const NEWS_AT = 1;
+const NEWS = [
+  ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
+  ['nba', 'En hausse ce soir', 'Les joueurs attendus loin de leur moyenne, et pourquoi.'],
+  ['nba', 'Lignes des bookmakers', 'Elles rendent les prévisions NBA plus justes. Tu les vois sur la fiche du joueur.'],
+  ['nba', 'Double-double', 'La chance du soir sur la fiche du joueur, et une liste dans les meilleurs paris.'],
+  ['nhl', 'En pleine série', 'Les joueurs du soir qui enchaînent, en NBA et en NHL.'],
+  ['nba', 'Idée de combiné', 'Sous les meilleurs paris du jour : choisis la cote que tu vises.'],
+  ['tennis', 'Duel imaginaire', 'Compare deux joueurs sur la surface de ton choix.'],
+  ['nhl', 'Équipes et classements', 'Touche une équipe pour voir ses résultats et ses joueurs.'],
+  ['paris', 'Où tu gagnes, où tu perds', 'Par sport, par type et par cote, dès 8 paris terminés.'],
+];
+try { if (!localStorage.length) store.set('nouveautes', NEWS_AT); } catch { /* stockage interdit */ } // première visite : tout est nouveau, rien à annoncer
+const newsRow = (glyph, title, text, run, key) => h('button', { type: 'button', class: 'item', 'data-k': key, onclick: run }, h('span', { class: 'glyph', 'aria-hidden': 'true' }, icon(glyph)), h('span', { class: 'txt' }, h('b', null, title), h('small', null, text)), chevron());
+const newsCard = () => store.get('nouveautes', 0) < NEWS_AT && h('div', { class: 'list news', 'data-k': 'news' }, newsRow('star', 'Nouveautés', `${NEWS.length} ajouts à découvrir`, openNews, 'news-open'));
+function openNews() {
+  store.set('nouveautes', NEWS_AT);
+  render();
+  openSheet('Nouveautés', () => [h('div', { class: 'list news' }, NEWS.map(([root, title, text]) => newsRow(root === 'paris' ? 'ticket' : root, title, text, () => { closeDialogs(); if (S.root !== root) goTab(root); }, `news-${title}`)))]);
+}
+
 /* ---------- Écrans d'accueil ---------- */
 const tail = (name) => name.split(' ').slice(1).join(' ') || name;
 function homeView() {
@@ -548,6 +571,7 @@ function homeView() {
     h('div', null,
       h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, sport().nightName?.() || dateText(new Date(), { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
       h('button', { type: 'button', class: 'field', onclick: openFinder }, icon('find'), sport().placeholder)),
+    newsCard(),
     parts,
     up && h('section', null, h('h2', null, 'Données'),
       h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => { up.open(); openSheet(up.title, up.view); } }, h('span', { class: 'glyph' }, icon('sync')),
