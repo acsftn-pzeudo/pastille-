@@ -898,15 +898,23 @@ function nightName() {
   const month = (d) => d.toLocaleDateString('fr-FR', { month: 'long' }), day = (d) => (d.getDate() === 1 ? '1er' : d.getDate());
   return `Nuit du ${day(eve)}${month(eve) === month(now) ? '' : ` ${month(eve)}`} au ${day(now)} ${month(now)}`;
 }
+// Les jours où la ligue joue, demandés seulement quand il n'y a rien aujourd'hui (pause du All-Star, été).
+const agenda = () => live(`${key}-agenda`, 36e5, () => disk.use(`${key}-agenda`, 216e5, async () => (await getJSON(`${SITE}/scoreboard?dates=${dayCode().replaceAll('-', '')}`)).leagues[0].calendar.map((x) => String(x).slice(0, 10)))).value;
+function whenNext() {
+  const code = agenda()?.find((x) => x > dayCode(1)), month = new Date().getMonth();
+  if (code) return `Prochains matchs : ${dateText(new Date(`${code}T12:00:00`), { weekday: 'long', day: 'numeric', month: 'long' })}.`;
+  return month > 5 && month < 9 && agenda() ? 'La nouvelle saison commence en octobre.' : null;
+}
 const showDay = (off) => () => { shownDay = off; allGames = false; render(); };
 function gamesSection() {
   const { value, error } = dayAt(shownDay), turn = { in: 0, pre: 1, post: 2 }; // les matchs en cours d'abord
   const list = [...(value || [])].sort((a, b) => turn[a.state] - turn[b.state] || a.date - b.date), many = list.length > 5;
   const word = dateText(dateOf(shownDay), { weekday: 'long', day: 'numeric' });
   const after = !shownDay && value && !list.length && dayAt(1).value?.length; // rien aujourd'hui : on montre le chemin vers demain
+  const later = !shownDay && value && !list.length && dayAt(1).value?.length === 0 && whenNext();
   return h('section', { 'data-k': 'jour' }, h('h2', null, shownDay ? `Matchs du ${word}` : 'Matchs du jour'), dayStrip(shownDay, dateOf, showDay),
     !value ? (error ? h('p', { class: 'note' }, 'Les matchs n\'ont pas pu être chargés, nouvel essai dans un instant.') : h('div', { class: 'scrollx rail', 'data-k': 'wait' }, [0, 1].map(() => h('div', { class: 'game ghost' }))))
-      : !list.length ? h('div', { class: 'card empty none' }, shownDay ? `Pas de match ${base.label} ce jour-là.` : `Pas de match ${base.label} aujourd'hui.`, after > 0 && h('button', { type: 'button', class: 'soft', 'data-k': 'tomorrow', onclick: showDay(1) }, after > 1 ? `Voir les ${after} matchs de demain` : 'Voir le match de demain'))
+      : !list.length ? h('div', { class: 'card empty none' }, shownDay ? `Pas de match ${base.label} ce jour-là.` : `Pas de match ${base.label} aujourd'hui.`, after > 0 && h('button', { type: 'button', class: 'soft', 'data-k': 'tomorrow', onclick: showDay(1) }, after > 1 ? `Voir les ${after} matchs de demain` : 'Voir le match de demain'), later && h('small', null, later))
         : many ? h('div', { class: allGames ? 'minis' : 'minis few', 'data-k': `minis${shownDay}` }, list.map((g) => gameCard(g, true)))
           : h('div', { class: 'scrollx rail', 'data-rail': `jour${shownDay}` }, list.map((g) => gameCard(g))),
     many && !allGames && list.length > 6 && h('button', { type: 'button', class: 'more all-games', 'data-k': 'all-games', onclick: () => { allGames = true; render(); } }, `Voir les ${list.length} matchs`),
@@ -932,7 +940,7 @@ function home() {
 async function loadNext(id, team) {
   const data = await getJSON(`${ATHLETES}/${id}/overview`).catch(() => ({}));
   const ev = data.nextGame?.league?.events?.[0];
-  if (!ev || ev.status === 'post' || !ev.competitors) { // le lendemain d'un match, ESPN donne encore celui de la veille : le calendrier de l'équipe prend le relais
+  if (!ev || ev.status === 'post' || !ev.competitors || new Date(ev.date) < Date.now() - 216e5) { // le lendemain d'un match, ESPN donne encore celui de la veille : le calendrier de l'équipe prend le relais
     const [plan, teams] = await Promise.all([schedule(team), book()]);
     const g = (plan.events || []).map((e) => gameFrom(e, teams)).filter((x) => x?.state === 'pre' && x.date > Date.now() - 36e5).sort((a, b) => a.date - b.date)[0];
     if (!g) return null;
