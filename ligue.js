@@ -256,6 +256,7 @@ const teamBadge = (abbr, board = false) => h('span', { class: board && ['nba HOU
 
 let shownDay = 0; // jour affiché à l'accueil, 0 = aujourd'hui
 const whenWord = (g) => (g.date < Date.now() ? 'Imminent' : dayWord(g.date)); // l'heure est passée, le match va commencer
+const brief = (note) => note.replace(/^(\de) tiers /, '$1 ').replace(/prolongation/i, (x) => `${x[0]}rol.`); // « 3e 11:27 » : la place manque entre deux logos
 // mini : deux par ligne, pour les journées chargées.
 function gameCard(g, mini = false) {
   const side = (t) => h('span', { class: 'g-side' }, teamBadge(t.abbr, true), h('b', null, mini ? t.abbr : t.name), !mini && h('small', null, t.record));
@@ -264,7 +265,7 @@ function gameCard(g, mini = false) {
   // Le favori des bookmakers prend la place du jour quand il n'apprend rien (« Cette nuit » sur tous les matchs).
   const top = g.win && (shownDay || ['Aujourd\'hui', 'Ce soir', 'Cette nuit'].includes(when)) ? (g.win >= 0.5 ? g.home : g.away) : null, odds = top && percent(Math.max(g.win, 1 - g.win));
   const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), top ? h('small', { class: 'num' }, `${top.abbr} ${odds}`) : when && h('small', null, when)]
-    : [g.state !== 'pre' && h('b', { class: 'num' }, pts(g.away), ' - ', pts(g.home)), h('small', { class: g.state === 'in' ? 'onair' : null }, g.note)];
+    : [g.state !== 'pre' && h('b', { class: 'num' }, pts(g.away), ' - ', pts(g.home)), h('small', { class: g.state === 'in' ? 'onair' : null }, mini ? brief(g.note) : g.note)];
   return h('button', { type: 'button', class: mini ? 'game mini' : 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
     'aria-label': `${g.away.name} chez ${g.home.name}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}${top ? `, ${top.name} à ${odds}` : ''}` : `${g.away.score} à ${g.home.score}, ${g.note}`}`, onclick: () => openGame(g) },
   side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home), !mini && h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
@@ -1017,7 +1018,7 @@ const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
 const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${letter(g)} ${g.score}`, true], ...list];
 
 const C = setup({ V3, CURRENT, REG, total, several, the, big, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
-const T = teamPages({ key, label: base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, teamBadge, opener, openGame, people });
+const T = teamPages({ key, label: base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, day, soon, teamBadge, opener, openGame, people });
 
 SPORTS[key] = {
   label: base.label,
@@ -1027,6 +1028,7 @@ SPORTS[key] = {
   search: searchPlayers,
   squads: T.squads,
   team: T.openId,
+  teamCard: T.card,
   games: async (id, y, bare) => { const [log] = await Promise.all([loadSeason(id, y), bare || ranks(y).catch(() => null)]); return bare ? log.games : stamp(log.games); },
   foe: (abbr, side = 'def') => ranksNow?.[side][abbr], // le groupe du prochain adversaire
   // Les principaux coéquipiers, et pour chacun les matchs du joueur qu'il a manqués alors qu'il était dans l'équipe (off) ou joués avec lui (on).

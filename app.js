@@ -345,6 +345,18 @@ async function loadCareer() {
 /* ---------- Suivis ---------- */
 const follows = () => store.get('suivis', []).filter((f) => SPORTS[f.s]?.stats[f.stat]);
 const sameBet = (a, b) => a.s === b.s && a.id === b.id && a.stat === b.stat && a.n === b.n && a.dir === b.dir;
+// Les équipes suivies sont gardées à part : pas de stat ni de seuil.
+const myTeams = () => store.get('equipes', []).filter((t) => t && SPORTS[t.s]?.teamCard);
+const sameTeam = (a, b) => a.s === b.s && a.id === b.id;
+const following = () => follows().length + myTeams().length;
+function toggleTeam(t) {
+  const before = myTeams(), known = before.some((x) => sameTeam(x, t));
+  store.set('equipes', known ? before.filter((x) => !sameTeam(x, t)) : [t, ...before]);
+  if (!following()) S.editing = false;
+  redraw();
+  if (known) toast('Retiré des Suivis', 'Annuler', () => { store.set('equipes', before); redraw(); });
+  else toast('Ajouté aux Suivis', 'Voir', () => { closeDialogs(); goTab('suivis'); });
+}
 const followKey = (f) => `${f.s}|${f.id}`;
 const currentFollow = () => ({ s: S.sport, id: S.player.id, name: S.player.name, color: S.player.color, photo: photoOf(S.player), ...S.bet });
 const forms = new Map(); // derniers matchs des joueurs suivis
@@ -595,13 +607,14 @@ function setSky() {
 
 /* ---------- Nouveautés ----------
    Une carte sur l'accueil après une mise à jour, qui disparaît une fois ouverte. NEWS_AT : à augmenter quand la liste change. */
-const NEWS_AT = 1;
+const NEWS_AT = 2;
 const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
   ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
   ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],
   ['nba', 'Contre les meilleures défenses', 'Fiche d\'un joueur NBA ou NHL, dans Comparer : ses stats contre les 10 meilleures défenses, les moyennes et les 10 moins bonnes. Pour un gardien, contre les attaques.'],
   ['nba', 'Qui passe sa ligne ?', 'Le jour d\'un match NBA ou NHL, dans l\'analyse : la ligne du bookmaker pour chaque joueur, et ses 10 derniers matchs en pastilles.'],
+  ['nba', 'Suivre une équipe', 'Sur la fiche d\'une équipe NBA ou NHL, touche Suivre : ses résultats et son prochain match arrivent dans tes Suivis.'],
   ['nba', 'Duel de joueurs', 'Dans l\'analyse d\'un match NBA ou NHL : choisis deux joueurs, et vois lequel a le plus de chances d\'en faire plus.'],
   ['nba', 'Sans un coéquipier', 'Sur la fiche d\'un joueur NBA ou NHL, dans Comparer : ses stats quand une star de son équipe est absente.'],
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
@@ -613,7 +626,7 @@ const NEWS = [
   ['nba', 'Idée de combiné', 'Sous les meilleurs paris du jour : choisis la cote que tu vises.'],
   ['tennis', 'Duel imaginaire', 'Compare deux joueurs sur la surface de ton choix.'],
   ['nhl', 'Équipes et classements', 'Touche une équipe pour voir ses résultats et ses joueurs.'],
-  ['paris', 'Sauvegarde complète', 'En bas de Mes paris : tes paris et tes joueurs suivis dans un petit fichier.'],
+  ['paris', 'Sauvegarde complète', 'En bas de Mes paris : tes paris et tes suivis dans un petit fichier.'],
   ['paris', 'Où tu gagnes, où tu perds', 'Par sport, par type et par cote, dès 8 paris terminés.'],
 ];
 try { if (!localStorage.length) store.set('nouveautes', NEWS_AT); } catch { /* stockage interdit */ } // première visite : tout est nouveau, rien à annoncer
@@ -646,12 +659,12 @@ function homeView() {
 }
 
 function followsView() {
-  const list = follows();
+  const list = follows(), squads = myTeams();
   const head = (extra) => h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, 'Suivis'), extra);
-  if (!list.length) {
+  if (!list.length && !squads.length) {
     const sample = [28, 31, 17, 25, 22, 19, 33, 27, 24, 30].map((v) => h('i', { class: `bead ${v >= 20 ? 'ok' : 'ko'}` }, String(v)));
     return h('div', { class: 'page' }, h('div', null, head()), PARIS.ended(), PARIS.now(), h('div', null,
-      h('div', { class: 'card empty' }, h('span', { class: 'beads num', 'aria-hidden': 'true' }, sample), h('b', null, 'Garde tes paris sous la main'), 'Ouvre un joueur, règle la stat et le seuil, puis touche Suivre. Ses 10 derniers matchs s\'afficheront ici.',
+      h('div', { class: 'card empty' }, h('span', { class: 'beads num', 'aria-hidden': 'true' }, sample), h('b', null, 'Garde tes paris sous la main'), 'Ouvre un joueur, règle la stat et le seuil, puis touche Suivre. Ses 10 derniers matchs s\'afficheront ici. Une équipe se suit aussi, depuis sa fiche.',
         h('button', { type: 'button', class: 'primary', onclick: openFinder }, 'Chercher un joueur'))));
   }
   queueMicrotask(loadForms);
@@ -665,13 +678,14 @@ function followsView() {
     PARIS.now(),
     soon.length > 0 && block('Jouent aujourd\'hui', soon),
     soon.length > 0 && block('Les autres', rest),
+    squads.length > 0 && h('section', { 'data-k': 'squads' }, list.length > 0 && h('h2', null, 'Équipes'), h('div', { class: 'follows' }, squads.map((t) => removable(`ft-${t.s}-${t.id}`, SPORTS[t.s].teamCard(t), `Ne plus suivre : ${t.name}`, () => toggleTeam(t))))),
     h('div', { class: 'stack tight' }, h('p', { class: 'note' }, 'Les 10 derniers matchs, le plus récent à droite.'), PARIS.safe()));
 }
 
 function unfollow(f) {
   const before = follows();
   store.set('suivis', before.filter((x) => !sameBet(x, f)));
-  if (!follows().length) S.editing = false;
+  if (!following()) S.editing = false;
   render();
   toast('Retiré des Suivis', 'Annuler', () => { store.set('suivis', before); render(); });
 }
@@ -699,8 +713,9 @@ function followCard(f, tonight) {
       (run || tonight) && h('span', { class: 'f-foot' }, run && h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run)}`),
         tonight && h('span', { class: tonight.onair && !step ? 'onair' : null }, step ? tonight.text : tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`)),
       hope && h('span', { class: 'f-hope' }, deal.gone ? h('b', { class: 'bad' }, hope) : [h('span', null, 'Ce match'), h('b', { class: 'num' }, hope)]));
-  return S.editing ? h('div', { class: 'follow', 'data-k': `${key}-edit` }, h('button', { type: 'button', class: 'remove', 'aria-label': label, onclick: () => unfollow(f) }, icon('minus')), card) : swipe(key, card, label, () => unfollow(f));
+  return removable(key, card, label, () => unfollow(f));
 }
+const removable = (key, card, label, drop) => (S.editing ? h('div', { class: 'follow', 'data-k': `${key}-edit` }, h('button', { type: 'button', class: 'remove', 'aria-label': label, onclick: drop }, icon('minus')), card) : swipe(key, card, label, drop));
 
 function errorView(e = S.error, retry = () => openPlayer(S.player.id, null, S.period, S.player.hint || S.player)) {
   const why = navigator.onLine && !net.lost ? `Les données n'ont pas pu être chargées${e.status ? ` (${e.message})` : ', la connexion a été coupée'}.` : 'Pas de connexion, et ces données ne sont pas encore enregistrées sur cet appareil.';
@@ -1366,7 +1381,7 @@ results.addEventListener('touchmove', () => { if (document.activeElement === inp
 
 /* ---------- Démarrage ---------- */
 $('back').addEventListener('click', goBack);
-$('home').addEventListener('click', (e) => { e.preventDefault(); goTab(follows().length ? 'suivis' : S.sport); });
+$('home').addEventListener('click', (e) => { e.preventDefault(); goTab(following() ? 'suivis' : S.sport); });
 document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => goTab(b.dataset.tab)));
 document.querySelectorAll('[data-find]').forEach((b) => b.addEventListener('click', openFinder));
 addEventListener('keydown', (e) => {
@@ -1379,7 +1394,7 @@ function fromHash() {
   closeDialogs();
   const q = new URLSearchParams(location.hash.slice(1));
   const id = q.get('j');
-  const asked = q.get('s') || (id ? 'nba' : store.get('tab', follows().length ? 'suivis' : store.get('sport', 'nba')));
+  const asked = q.get('s') || (id ? 'nba' : store.get('tab', following() ? 'suivis' : store.get('sport', 'nba')));
   if (!/^((atp|wta):[a-z0-9-]+|\d+)$/.test(id || '') || !Object.hasOwn(SPORTS, asked)) {
     Object.assign(S, { root: Object.hasOwn(TABS, asked) ? asked : 'nba', token: S.token + 1, player: null, error: null, busy: false });
     if (SPORTS[S.root]) setSport(S.root);

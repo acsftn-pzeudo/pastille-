@@ -53,7 +53,9 @@ function openTeam(t, { keep = false, back = null } = {}) {
     const r = rowOf(t.id);
     const banner = h('header', { class: 'board solo', style: `--a:${deep(t.color)};--b:${deep(t.color)}` }, E.teamBadge(t.abbr, true),
       h('div', null, h('b', null, t.full || t.name), h('p', { class: 'num' }, r ? `${C.record(r)}, ${place(r)}` : ' ')));
-    const page = (...parts) => [banner, seg('Voir', [['matchs', 'Matchs'], ['joueurs', 'Joueurs']], tab, (v) => { tab = v; redraw(); }), ...parts.flat(2)];
+    const mine = { s: key, id: t.id, abbr: t.abbr, name: t.name, full: t.full || r?.full || t.name, color: t.color }, on = myTeams().some((x) => sameTeam(x, mine));
+    const page = (...parts) => [banner, h('div', { class: 'team-line' }, seg('Voir', [['matchs', 'Matchs'], ['joueurs', 'Joueurs']], tab, (v) => { tab = v; redraw(); }),
+      h('button', { type: 'button', class: 'star', 'data-k': 'follow-team', 'aria-label': on ? 'Équipe suivie' : 'Suivre cette équipe', 'aria-pressed': String(on), onclick: () => toggleTeam(mine) }, icon('star'), h('span', null, on ? 'Suivie' : 'Suivre'))), ...parts.flat(2)];
     return page(tab === 'joueurs' ? E.people(t, open) : gamesTab(t, r));
   }, { tall: true, kind: 'team', keep });
   if (back) $('sheet-body').scrollTop = back.top;
@@ -87,6 +89,22 @@ function gamesTab(t, r) {
   ].filter(Boolean);
 }
 
+/* ---------- Une équipe suivie : sa carte dans les Suivis ---------- */
+function card(t) {
+  const r = rowOf(t.id), box = season(t), plays = (g) => (g.home.id === t.id || g.away.id === t.id) && !(g.state === 'pre' && g.note);
+  const sides = (g) => (g.home.id === t.id ? [g.home, g.away] : [g.away, g.home]), won = (g) => { const [us, them] = sides(g); return us.score > them.score; };
+  const all = (box.value || []).map((g) => E.findGame(g.id) || g), past = all.filter((g) => g.done || (g.state === 'post' && !/Reporté|Annulé/.test(g.note))), ten = past.slice(-10);
+  const g = E.day().value?.find((x) => plays(x) && x.state !== 'post') || E.soon()?.find((x) => plays(x) && x.state !== 'post') || all.find((x) => plays(x) && x.state === 'pre' && x.date > Date.now() - 36e5);
+  const text = g && (() => { const [us, them] = sides(g), foe = `${us === g.home ? 'vs' : '@'} ${them.name}`; return g.state === 'in' ? `${us.score} - ${them.score} ${foe}` : `${dayWord(g.date)} ${hour(g.date)} ${foe}`; })();
+  let n = 0;
+  while (n < past.length && won(past.at(-1 - n)) === won(past.at(-1))) n += 1;
+  const good = past.length > 0 && won(past.at(-1)), word = good ? 'victoire' : 'défaite';
+  return h('button', { type: 'button', class: 'card f-card', onclick: () => openTeam(t) },
+    h('span', { class: 'f-top' }, E.teamBadge(t.abbr), h('span', { class: 'txt' }, h('b', null, t.full), h('small', null, r ? `${C.record(r)}, ${place(r)}` : E.label)), h('span', { class: 'val' }, ten.length ? `${ten.filter(won).length}/${ten.length}` : '')),
+    box.value ? ten.length > 0 && h('span', { class: 'beads' }, ten.map((x) => h('i', { class: `bead ${won(x) ? 'ok' : 'ko'}` }, won(x) ? 'V' : 'D'))) : box.error ? h('span', { class: 'note' }, 'Chargement impossible, nouvel essai dans un instant') : h('span', { class: 'beads' }, Array.from({ length: 10 }, () => h('i', { class: 'bead wait' }))),
+    (n > 0 || g) && h('span', { class: 'f-foot' }, n > 0 && h('span', { class: good ? 'good' : 'bad' }, `Série : ${n} ${word}${n > 1 ? 's' : ''}`), g && h('span', { class: g.state === 'in' ? 'onair' : null }, text)));
+}
+
 /* ---------- Accueil et recherche ---------- */
 // Les équipes dans l'ordre du classement, les deux conférences mêlées.
 function strip() {
@@ -105,5 +123,5 @@ async function squads(name) {
 // Équipe d'un joueur, par son numéro.
 async function openId(id) { const t = (await book()).find((x) => x.id === id); if (t) openTeam(t); }
 
-return { strip, squads, openTeam, openId, rowOf, place };
+return { strip, squads, openTeam, openId, rowOf, place, card };
 }

@@ -279,6 +279,8 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 
 /* Suivis */
 .follows { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.team-line { display: flex; align-items: center; gap: 10px; }
+.team-line .seg { flex: 1; min-width: 0; }
 .follow { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .swipe { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .wipe { display: none; }

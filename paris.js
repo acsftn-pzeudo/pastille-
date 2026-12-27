@@ -532,7 +532,7 @@ const PARIS = (() => {
   }
 
   /* ---------- Sauvegarde ---------- */
-  const safe = () => h('div', { class: 'list', 'data-k': 'safe' }, h('button', { type: 'button', class: 'item', onclick: openBackup }, h('span', { class: 'glyph' }, icon('sync')), h('span', { class: 'txt' }, h('b', null, 'Sauvegarder ou restaurer'), h('small', null, 'Tes paris et tes joueurs suivis')), chevron()));
+  const safe = () => h('div', { class: 'list', 'data-k': 'safe' }, h('button', { type: 'button', class: 'item', onclick: openBackup }, h('span', { class: 'glyph' }, icon('sync')), h('span', { class: 'txt' }, h('b', null, 'Sauvegarder ou restaurer'), h('small', null, 'Tes paris et tes suivis')), chevron()));
   // On ne garde d'un fichier ou d'un lien que ce qu'on sait relire.
   function cleanLeg(l) {
     if (!l || typeof l.name !== 'string') return null;
@@ -556,11 +556,15 @@ const PARIS = (() => {
     const ok = f && Object.hasOwn(SPORTS, f.s) && /^((atp|wta):[a-z0-9-]+|\d+)$/.test(f.id) && typeof f.name === 'string' && Object.hasOwn(SPORTS[f.s].stats, f.stat) && Number.isInteger(f.n) && ['over', 'under'].includes(f.dir);
     return ok ? { s: f.s, id: f.id, name: f.name.slice(0, 80), color: /^[0-9a-f]{3,6}$/i.test(f.color) ? f.color : null, photo: /^https:\/\/a\.espncdn\.com\//.test(f.photo) ? f.photo : null, stat: f.stat, n: f.n, dir: f.dir } : null;
   }
+  function cleanTeam(t) {
+    const ok = t && SPORTS[t.s]?.teamCard && Object.hasOwn(SPORTS, t.s) && /^\d+$/.test(t.id) && /^[A-Z]{2,5}$/.test(t.abbr) && typeof t.name === 'string';
+    return ok ? { s: t.s, id: t.id, abbr: t.abbr, name: t.name.slice(0, 60), full: String(t.full || t.name).slice(0, 60), color: /^[0-9a-f]{6}$/i.test(t.color) ? t.color : null } : null;
+  }
   function openBackup() {
-    const some = (n, one, many = one) => (n ? `${n} ${n > 1 ? many : one}` : ''), count = (a, b) => [some(a, 'pari', 'paris'), some(b, 'joueur suivi', 'joueurs suivis')].filter(Boolean).join(' et ');
-    const mineNow = () => count(bets().length, follows().length);
+    const some = (n, one, many = one) => (n ? `${n} ${n > 1 ? many : one}` : ''), count = (a, b, c) => [some(a, 'pari', 'paris'), some(b, 'joueur suivi', 'joueurs suivis'), some(c, 'équipe suivie', 'équipes suivies')].filter(Boolean).join(', ');
+    const mineNow = () => count(bets().length, follows().length, myTeams().length);
     const send = async () => {
-      const file = new File([JSON.stringify({ app: 'cotecote', paris: bets(), suivis: follows() })], `cotecote-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
+      const file = new File([JSON.stringify({ app: 'cotecote', paris: bets(), suivis: follows(), equipes: myTeams() })], `cotecote-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
       try {
         if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) { await navigator.share({ files: [file] }); return; }
       } catch (e) { if (e.name === 'AbortError') return; }
@@ -573,11 +577,13 @@ const PARIS = (() => {
         const kept = JSON.parse(await e.target.files[0].text()), found = kept.paris.map(cleanBet).filter(Boolean), mine = bets();
         const stars = follows(), back = (Array.isArray(kept.suivis) ? kept.suivis : []).map(cleanFollow).filter((f) => f && !stars.some((x) => sameBet(x, f)));
         store.set('suivis', [...stars, ...back]);
+        const squads = myTeams(), more = (Array.isArray(kept.equipes) ? kept.equipes : []).map(cleanTeam).filter((t) => t && !squads.some((x) => sameTeam(x, t)));
+        store.set('equipes', [...squads, ...more]);
         const fresh = found.filter((b) => !mine.some((x) => x.id === b.id));
         saveBets([...fresh, ...mine].sort((a, b) => b.at - a.at));
         closeDialogs();
         render();
-        toast(fresh.length + back.length ? `Restauré : ${count(fresh.length, back.length)}` : 'Rien de nouveau dans ce fichier');
+        toast(fresh.length + back.length + more.length ? `Restauré : ${count(fresh.length, back.length, more.length)}` : 'Rien de nouveau dans ce fichier');
       } catch { closeDialogs(); toast('Ce fichier n\'est pas une sauvegarde CoteCote'); }
     };
     openSheet('Sauvegarde', () => [h('p', { class: 'note' }, 'La sauvegarde est un petit fichier à garder où tu veux (Fichiers, message à toi-même). Restaurer ajoute ce qu\'il contient à ce qui est déjà là. À faire avant de supprimer l\'appli de ton écran d\'accueil ou de changer de téléphone : sinon tout est perdu.'),
