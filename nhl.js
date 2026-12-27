@@ -162,7 +162,7 @@ function chance({ mean, spread }, n) {
    au but ajoutent un but. Les égalités sont un peu plus fréquentes que le hasard (1,3) : les équipes assurent le point. */
 function scores(h, a, sh = 0, sa = 0) {
   const law = (m) => { const out = [Math.exp(-m)]; for (let i = 1; i < 15; i += 1) out.push((out[i - 1] * m) / i); return out; };
-  const H = law(h), A = law(a), out = { both: [], home: [], away: [], win: 0 };
+  const H = law(h), A = law(a), out = { both: [], home: [], away: [], win: 0 }, gap = {};
   const put = (k, n, p) => { out[k][n] = (out[k][n] || 0) + p; };
   let sum = 0;
   H.forEach((ph, i) => A.forEach((pa, j) => {
@@ -171,9 +171,21 @@ function scores(h, a, sh = 0, sa = 0) {
     put('both', x + y + (tie ? 1 : 0), p);
     if (tie) { put('home', x, p / 2); put('home', x + 1, p / 2); put('away', y, p / 2); put('away', y + 1, p / 2); } else { put('home', x, p); put('away', y, p); }
     out.win += tie ? p / 2 : x > y ? p : 0;
+    gap[x - y] = (gap[x - y] || 0) + p;
   }));
   const least = (k, n) => out[k].reduce((s, p, i) => (i >= n ? s + p : s), 0) / sum;
-  return { win: out.win / sum, least, mean: (k) => out[k].reduce((s, p, i) => s + i * p, 0) / sum };
+  /* Écart d'au moins n. Quand une équipe sort son gardien à la fin, l'autre marque souvent dans la cage vide : 10 % des avances
+     d'un but en deviennent deux, 30 % des avances de deux en deviennent trois (réglé sur les 557 matchs de la saison). */
+  const margin = (n, empty = 1) => {
+    const at = (k) => gap[k] || 0, side = (k) => {
+      const w = Math.sign(k), one = at(w), two = at(2 * w), a = Math.abs(k);
+      return a === 1 ? one * (1 - 0.1 * empty) + at(0) / 2 : a === 2 ? two * (1 - 0.3 * empty) + 0.1 * empty * one : a === 3 ? at(k) + 0.3 * empty * two : at(k);
+    };
+    let s = 0;
+    for (let k = Math.max(-25, n); k <= 25; k += 1) if (k) s += side(k);
+    return s / sum;
+  };
+  return { win: out.win / sum, margin, least, mean: (k) => out[k].reduce((s, p, i) => s + i * p, 0) / sum };
 }
 // Buts attendus : on cherche ceux qui redonnent la ligne et les cotes des bookmakers. Sans cotes, le total moyen de la
 // ligue (la force des équipes ne prédit pas mieux le total, testé) partagé selon l'attaque et la défense de chacun.
@@ -289,7 +301,14 @@ function chanceNow(leg, r) {
   const up = leg.dir === 'over', need = up ? leg.n : leg.n + 1, first = up ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
   const extra = r.at >= 3600, f = Math.min(1, r.at / 3600), span = r.po ? 1200 : 300;
   let c;
-  if (leg.t === 'g') {
+  if (leg.t === 'w') {
+    const [us, them] = leg.who === 'home' ? [r.home, r.away] : [r.away, r.home];
+    if (extra) c = us === them ? (need === 1 ? 0.5 : Number(need < 1)) : Number(us - them >= need); // en prolongation, un but d'écart à la fin
+    else {
+      const x = solve(`w|${need}|${first}`, 0.05, 0.95, (v) => scores(6.1 * v, 6.1 * (1 - v)).margin(need) < first), left = (1 - f) * (1 + 0.1 * early(f));
+      c = scores(6.1 * x * left, 6.1 * (1 - x) * left, us, them).margin(need, Math.min(1, (3600 - r.at) / 120));
+    }
+  } else if (leg.t === 'g') {
     const { who } = leg, here = who === 'both' ? r.home + r.away : r[who];
     if (here >= need) c = 1;
     else if (extra) c = here + 1 < need ? 0 : who === 'both' ? 1 : 0.5; // un seul but, il finit le match
@@ -313,6 +332,7 @@ function chanceNow(leg, r) {
   }
   return up ? c : 1 - c;
 }
+const margin = (e, g, n) => scores(e.h, e.a).margin(n);
 function win(g, r, state) {
   if (state === 'pre') return g.win ? { home: g.win, text: 'Chance de gagner, selon les cotes' } : null;
   if (state !== 'in' || !r) return null;
@@ -329,6 +349,8 @@ const of = (p) => (p.kind === 'G' ? ['sv', Math.max(1, Math.floor(p.mean?.sv || 
 
 return {
   stats: STATS, lines: LINES, picks: ['sog', 'pts', 'g', 'a', 'sv'], averages: ['pts', 'sog', 'sv'], positions: POSITIONS, time: 'toi',
+  margin, edges: () => [-2, -1, 2, 3, 4], edge: 1,
+  issueNote: 'D\'après la cote des bookmakers, prolongation et tirs au but compris. Sur les 557 matchs de la saison, les favoris annoncés à 61 % ont gagné 64 % du temps.',
   row, clock, more, teams, read, regular, forecast, chance, lineup, core, before, total: goals, inks,
   means: goalies,
   // Trois qualifiés par division, puis les deux meilleurs des autres.

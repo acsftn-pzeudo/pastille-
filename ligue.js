@@ -414,6 +414,28 @@ function totalCard(g, m, results) {
     h('p', { class: 'note' }, `${T.note(e)} Touche un palier pour l'ajouter au ticket.`));
 }
 
+/* Vainqueur et handicap. n = l'écart minimum pour que le pari passe : 1 = victoire, 5 = handicap −4,5, −4 = handicap +4,5.
+   C.margin(e, g, n) = chance que l'équipe à domicile finisse avec au moins n d'avance. */
+const lead = (e, g, who, n) => (who === 'home' ? C.margin(e, g, n) : 1 - C.margin(e, g, 1 - n));
+function issueCard(g, m, results) {
+  const e = C.total.expected(g, m.league, results), home = lead(e, g, 'home', 1), who = choice.side || (home >= 0.5 ? 'home' : 'away');
+  const legFrom = (side, n) => ({ t: 'w', s: key, who: side, name: g[side].name, color: g[side].color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir: 'over', p: lead(e, g, side, n) });
+  const winner = (side) => {
+    const leg = legFrom(side, 1);
+    return h('button', { type: 'button', 'data-k': `w-${side}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `Victoire ${g[side].name}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
+      teamBadge(g[side].abbr), h('span', null, g[side].name), h('b', { class: 'num' }, percent(leg.p)), h('small', { class: 'num' }, `cote ${cote(leg.p)}`));
+  };
+  const rung = (n) => {
+    const leg = legFrom(who, n), sign = PARIS.edge(n);
+    return h('button', { type: 'button', class: 'rung', 'data-k': `w-${who}-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${g[who].name}, handicap ${sign}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
+      h('b', { class: 'num' }, sign), h('small', null, percent(leg.p)), track(leg.p * 100));
+  };
+  return h('section', { class: 'card stack' }, h('h2', null, 'Qui va gagner ?'), h('div', { class: 'winner' }, winner('away'), winner('home')),
+    seg('Handicap pour', [['away', g.away.name], ['home', g.home.name]], who, (v) => pick('side', v)()),
+    h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque handicap', 'data-rail': `w-${who}` }, C.edges(e, g, who).map(rung)),
+    h('p', { class: 'note' }, `Handicap −${C.edge},5 : l'équipe doit gagner de ${C.edge + 1} ou plus. +${C.edge},5 : elle peut perdre de ${C.edge}, pas plus. ${g.win ? C.issueNote : 'Pas encore de cote des bookmakers : estimé avec les résultats des deux équipes.'}`));
+}
+
 // Qui joue ? Chaque joueur se coche ou se décoche, et toutes les chances se recalculent.
 // rank = importance d'un joueur, sub = son résumé, up = ce que son absence change, effect = bilan par équipe.
 function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
@@ -486,7 +508,7 @@ function analysis(g, open) {
   if (!m) return [box.error ? h('p', { class: 'empty' }, 'L\'analyse n\'a pas pu être chargée, réessaie dans un instant.') : [230, 380, 300].map((px) => h('div', { class: 'ghost', style: `height:${px}px` }))];
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
-    totalCard(g, m, results), ...C.lineup(g, m), oversCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
+    issueCard(g, m, results), totalCard(g, m, results), ...C.lineup(g, m), oversCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
     h('p', { class: 'note' }, C.method),
   ].filter(Boolean);
 }

@@ -169,6 +169,18 @@ const above = (center, sd, n) => { // P(points >= n), loi normale
   return n - 0.5 >= center ? end : 1 - end;
 };
 
+/* Écart final : une courbe en cloche d'écart type 13, centrée pour redonner la cote du vainqueur. Vérifié sur les 458 matchs
+   de la saison, 4 580 handicaps : 25 % annoncé, 25 % réel ; 65 pour 61 ; 85 pour 83. Jamais d'égalité, d'où le cas n = 1. */
+const GAP = 13;
+const atLeast = (center, sd, n) => above(center, sd, n === 1 || n === 0 ? 0.5 : n);
+const middle = (e, g) => (g.win ? solve(`avance|${g.win}`, -45, 45, (x) => atLeast(x, GAP, 1) < g.win) : g.line ? -g.spread : e.home - e.away);
+const margin = (e, g, n) => atLeast(middle(e, g), GAP, n);
+// Les handicaps proposés : celui des bookmakers, et d'autres autour. 0 et 1 reviennent à la victoire.
+function edges(e, g, who) {
+  const way = who === 'home' ? 1 : -1, book = g.line ? Math.floor(-way * g.spread) + 1 : Math.round(way * middle(e, g));
+  return [-12, -9, -6, -4, -2, 0, 2, 4, 6, 9, 12].map((d) => book + d).filter((n) => n !== 0 && n !== 1);
+}
+
 const points = {
   word: 'points', expected,
   show: (v) => String(Math.round(v)),
@@ -232,7 +244,11 @@ function chanceNow(leg, r) {
   const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
   const f = Math.min(1, r.at / 2880), left = r.at < 2880 ? 1 - f : ((300 - ((r.at - 2880) % 300)) % 300) / 2880;
   let c;
-  if (leg.t === 'g') {
+  if (leg.t === 'w') {
+    if (need === 1 && r.win != null) return leg.who === 'home' ? r.win : 1 - r.win; // ESPN recalcule cette chance à chaque action
+    const start = solve(`w|${need}|${before}`, need - 60, need + 60, (x) => atLeast(x, GAP, need) < before), now = leg.who === 'home' ? r.home - r.away : r.away - r.home;
+    c = atLeast(now + left * start, GAP * Math.sqrt(left) + 1, need);
+  } else if (leg.t === 'g') {
     const [sd, live, more] = leg.who === 'both' ? [18, 16, 1.5] : [11.5, 10.2, 1];
     const center = solve(`${leg.who}|${need}|${before}`, need - 90, need + 90, (x) => above(x, sd, need) < before);
     const now = leg.who === 'both' ? r.home + r.away : r[leg.who];
@@ -289,7 +305,10 @@ return {
   moveNote: 'D\'après les lignes des bookmakers et les absents. En rejouant 47 jours, les joueurs attendus au moins 25 % au-dessus de leur moyenne de points (10,7) en ont mis 15,0, pour 14,4 prévus.',
   oddsNote: 'Attention : sur 342 matchs vérifiés, jouer les 7 000 cotes qui semblaient trop généreuses aurait quand même fait perdre 4 % des mises.',
 
-  win: (g, r, state) => (r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
+  more: (comp, odds) => ({ win: E.fair(odds?.moneyline?.home?.close?.odds, odds?.moneyline?.away?.close?.odds) }),
+  margin, edges, edge: 4,
+  issueNote: 'D\'après la cote des bookmakers. Sur les 458 matchs de la saison, les favoris annoncés à 70 % ont gagné 68 % du temps.',
+  win: (g, r, state) => (state === 'pre' ? g.win && { home: g.win, text: 'Chance de gagner, selon les cotes' } : r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
   preview(g) {
     const top = g.spread < 0 ? g.home : g.away;
     return g.line && `${g.spread ? `${top.name} favori${several(top) ? 's' : ''} de ${signed(Math.abs(g.spread))} · ` : ''}${signed(g.line)} points attendus`;
