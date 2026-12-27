@@ -273,7 +273,7 @@ const PARIS = (() => {
       h('span', { class: 'b-foot' }, b.legs.length > 1 && h('span', null, `${euro(b.stake)}, ${at(b.odds)}`),
         st === 'open' && h('span', null, manual ? 'Touche pour donner le résultat' : `Si ça passe : ${euro(b.stake * b.odds)}`),
         st === 'fix' && h('span', { class: 'bad' }, 'Un des paris est annulé : entre la cote recalculée par ton bookmaker'),
-        DONE.includes(st) && h('span', null, new Date(endOf(b)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })), b.p != null && h('span', null, `Estimé ${percent(b.p)}`)));
+        DONE.includes(st) && h('span', null, dateText(new Date(endOf(b)), { day: 'numeric', month: 'short' })), b.p != null && h('span', null, `Estimé ${percent(b.p)}`)));
   }
   const running = () => bets().filter((b) => status(b) === 'open' && b.legs.some((l) => follow(l).live));
   function removeBet(id) {
@@ -283,8 +283,12 @@ const PARIS = (() => {
     render();
     toast('Pari supprimé', 'Annuler', () => { saveBets(all); render(); });
   }
-  const group = (title, list, more) => list.length > 0 && h('section', { 'data-k': title }, h('h2', null, title), h('div', { class: 'bets' }, list.map((b) => swipe(`sw-${b.id}`, betCard(b), `Supprimer le pari ${nameOf(b)}`, () => removeBet(b.id)))), more);
-  const now = () => group('Mes paris en direct', running()); // en haut des ligues et des Suivis
+  const group = (title, list, more, link) => list.length > 0 && h('section', { 'data-k': title }, link ? h('div', { class: 'line head-line' }, h('h2', null, title), link) : h('h2', null, title), h('div', { class: 'bets' }, list.map((b) => swipe(`sw-${b.id}`, betCard(b), `Supprimer le pari ${nameOf(b)}`, () => removeBet(b.id)))), more);
+  // En haut des Suivis : tous les paris en direct. Sur l'accueil d'un sport : les siens, deux au plus, pour laisser voir le reste.
+  function now(key) {
+    const all = running(), shown = key ? all.filter((b) => b.legs.some((l) => l.s === key)).slice(0, 2) : all;
+    return group('Mes paris en direct', shown, null, shown.length < all.length && h('button', { type: 'button', class: 'link', 'data-k': 'all-live', onclick: () => goTab('paris') }, `Voir les ${all.length}`));
+  }
   const on = (gid) => group('Mes paris sur ce match', bets().filter((b) => b.legs.some((l) => l.gid === gid)));
 
   // Pendant le match : ce que vaut le pari à cet instant, pour juger une offre de retrait anticipé.

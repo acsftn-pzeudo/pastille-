@@ -715,7 +715,7 @@ const showDay = (off) => () => { shownDay = off; allGames = false; render(); };
 function gamesSection() {
   const { value, error } = dayAt(shownDay), turn = { in: 0, pre: 1, post: 2 }; // les matchs en cours d'abord
   const list = [...(value || [])].sort((a, b) => turn[a.state] - turn[b.state] || a.date - b.date), many = list.length > 5;
-  const word = dateOf(shownDay).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' });
+  const word = dateText(dateOf(shownDay), { weekday: 'long', day: 'numeric' });
   const after = !shownDay && value && !list.length && dayAt(1).value?.length; // rien aujourd'hui : on montre le chemin vers demain
   return h('section', { 'data-k': 'jour' }, h('h2', null, shownDay ? `Matchs du ${word}` : 'Matchs du jour'), dayStrip(shownDay, dateOf, showDay),
     !value ? (error ? h('p', { class: 'note' }, 'Les matchs n\'ont pas pu être chargés, nouvel essai dans un instant.') : h('div', { class: 'scrollx rail', 'data-k': 'wait' }, [0, 1].map(() => h('div', { class: 'game ghost' }))))
@@ -731,7 +731,7 @@ let topStat = null;
 function home() {
   topStat ||= Object.keys(C.tops)[0];
   const box = tops(topStat);
-  const out = [PARIS.now(), gamesSection(), daySection(), serieSection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
+  const out = [PARIS.now(key), gamesSection(), daySection(), serieSection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
   if (!box.error || box.value) {
     out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(C.tops).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, C.stats[k].chip))),
@@ -751,7 +751,7 @@ async function loadNext(id, team) {
   return { date: new Date(ev.date), home: us.homeAway === 'home', opp: them.abbreviation, oppName: them.displayName, short: them.name, onair: ev.status === 'in' };
 }
 
-const usDay = (d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) => d.toLocaleDateString('fr-FR', { timeZone: 'America/New_York', ...opts });
+const usDay = (d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) => dateText(d, { timeZone: 'America/New_York', ...opts });
 const letter = (g) => (g.win ? 'V' : g.tie ? 'N' : 'D');
 const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
 // Les colonnes communes à tous les tableaux de matchs, puis celles de la ligue.

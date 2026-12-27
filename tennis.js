@@ -320,12 +320,12 @@ async function findPhoto(name) {
 }
 
 /* ---------- Mise à jour des données ---------- */
-const dayText = (n) => toDate(n).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+const dayText = (n) => dateText(toDate(n), { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 let feedback = '';
 // Les scores arrivent tout seuls ; ici, jusqu'où vont les aces et le service.
 function status() {
   const el = h('small', null, 'Vérification…');
-  const short = (n) => toDate(n).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+  const short = (n) => dateText(toDate(n), { timeZone: 'UTC', day: 'numeric', month: 'short' });
   imports().then((files) => {
     const last = (tour) => Math.max(0, ...files.filter((f) => f.tour === tour).map((f) => f.last));
     el.textContent = last('atp') || last('wta')
@@ -381,7 +381,7 @@ const surfaceBadge = (g) => h('span', { class: `crest court s-${g.surface === '?
 const tourColor = (tour) => (tour === 'atp' ? '12406b' : '5a2a78');
 
 /* ---------- Le sport, tel qu'app.js l'utilise ---------- */
-const when = (g) => g.date.toLocaleDateString('fr-FR', g.exact ? { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' } : { timeZone: 'UTC', month: 'short', year: 'numeric' });
+const when = (g) => dateText(g.date, g.exact ? { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' } : { timeZone: 'UTC', month: 'short', year: 'numeric' });
 const record = (list) => { const w = list.filter((g) => g.win).length; return `${w}-${list.length - w}`; };
 const mean1 = (k) => (list) => average(list, STATS[k].get);
 const show = (v) => (v == null ? '–' : v);
@@ -419,6 +419,7 @@ SPORTS.tennis = {
     catch { const top = await local('top.json'); return ['atp', 'wta'].flatMap((t) => top[t].rows.slice(0, 5).map((row) => ({ ...ranked(t, row), bet }))); }
   }).value,
   starsTitle: 'Les mieux classés',
+  recentsAt: 5, // après les matchs et les paris du jour
   badge: surfaceBadge,
   update: { title: 'Résultats tennis', status, view: updateView, open: () => { feedback = ''; } },
 
@@ -469,11 +470,11 @@ SPORTS.tennis = {
     { key: 'rank', label: 'Classement adverse', options: [['all', 'Tous classements'], ['10', 'Contre le top 10'], ['20', 'Contre le top 20'], ['50', 'Contre le top 50'], ['51', 'Contre 51e et au-delà']], test: (g, v) => (v === '51' ? g.far || g.oppRank > 50 : g.oppRank != null && g.oppRank <= Number(v)) }, // far : au-delà du 150e
     { key: 'res', label: 'Résultat', options: [['all', 'Victoires + défaites'], ['w', 'Victoire'], ['l', 'Défaite']], test: (g, v) => (v === 'w') === g.win },
   ],
-  month: (g) => g.date.toLocaleDateString('fr-FR', { timeZone: 'UTC', month: 'short' }),
+  month: (g) => dateText(g.date, { timeZone: 'UTC', month: 'short' }),
   axisLabel: (g) => plain(g.oppName).split(/[ -]/).at(-1).slice(0, 3).toUpperCase(),
   lastText: (g) => `à ${g.tourney}, ${when(g)}`,
   tip: (g) => [`contre ${g.oppName}${g.oppRank ? ` (${g.oppRank}e)` : ''}`, `${g.win ? 'victoire' : 'défaite'} ${g.score}`, `${g.tourney}, ${ROUND_NAMES[g.round] || g.round}`, `${SURFACES[g.surface] || ''}, ${when(g)}`],
-  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney} · ${g.exact && Date.now() - g.date < 2e10 ? g.date.toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short' }) : when(g)}`],
+  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney} · ${g.exact && Date.now() - g.date < 2e10 ? dateText(g.date, { timeZone: 'UTC', day: 'numeric', month: 'short' }) : when(g)}`],
   headline: [['Bilan', record], ['Aces', mean1('ace')], ['Doubles f.', mean1('df')], ['% 1res b.', mean1('fs')]],
   columns: [
     ['Date', when, true], ['Tournoi', (g) => `${g.tourney}, ${g.round}`, true], ['Adversaire', (g) => `${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, true],

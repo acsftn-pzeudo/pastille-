@@ -418,12 +418,13 @@ function deep(hex) {
   return `#${text()}`;
 }
 const hour = (d) => d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const dateText = (d, how) => d.toLocaleDateString('fr-FR', how).replace(/(^| )1(?= \D|$)/, '$&er'); // « 1er janvier »
 function dayWord(d) {
   const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
   const gap = Math.round((start(d) - start(new Date())) / 864e5), at = d.getHours();
   if (gap === 0) return at < 6 ? 'Cette nuit' : at >= 18 ? 'Ce soir' : 'Aujourd\'hui';
-  if (gap === 1) return at < 6 ? 'Cette nuit' : 'Demain';
-  const text = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
+  if (gap === 1) return at >= 6 ? 'Demain' : new Date().getHours() < 6 ? 'La nuit prochaine' : 'Cette nuit'; // à 2 h du matin, « cette nuit » est déjà là
+  const text = dateText(d, { weekday: 'long', day: 'numeric', month: 'short' });
   return text[0].toUpperCase() + text.slice(1);
 }
 
@@ -477,8 +478,8 @@ const beads = (list, pass, st) => h('span', { class: 'beads num', role: 'img', '
 const DAYS = [-2, -1, 0, 1, 2, 3, 4];
 const dayStrip = (shown, dateOf, pick) => h('div', { class: 'seg week', role: 'group', 'aria-label': 'Jour', 'data-k': 'week', style: `--n:${DAYS.length};--i:${DAYS.indexOf(shown)}` }, h('i', { class: 'thumb' }), DAYS.map((off) => {
   const d = dateOf(off);
-  return h('button', { type: 'button', class: off ? null : 'today', 'data-k': `day${off}`, 'aria-pressed': String(off === shown), 'aria-label': d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }), onclick: pick(off) },
-    h('small', null, d.toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)), h('b', { class: 'num' }, String(d.getDate())));
+  return h('button', { type: 'button', class: off ? null : 'today', 'data-k': `day${off}`, 'aria-pressed': String(off === shown), 'aria-label': dateText(d, { weekday: 'long', day: 'numeric', month: 'long' }), onclick: pick(off) },
+    h('small', null, dateText(d, { weekday: 'short' }).slice(0, 3)), h('b', { class: 'num' }, String(d.getDate())));
 }));
 
 let toastTimer;
@@ -545,7 +546,7 @@ function homeView() {
     recents.map((p) => h('button', { type: 'button', class: 'head', 'data-k': `head-${p.id}`, 'aria-label': p.name, onclick: () => visit(p.s, p) }, avatar(p), h('span', null, tail(p.name)))))));
   return h('div', { class: 'page wide' },
     h('div', null,
-      h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, sport().nightName?.() || new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
+      h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, sport().nightName?.() || dateText(new Date(), { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
       h('button', { type: 'button', class: 'field', onclick: openFinder }, icon('find'), sport().placeholder)),
     parts,
     up && h('section', null, h('h2', null, 'Données'),
@@ -597,13 +598,15 @@ function followCard(f, tonight) {
     middle = ten.length ? beads(ten, pass, st) : h('span', { class: 'note' }, 'Aucun match avec cette stat');
   }
   const step = tonight?.onair && SPORTS[f.s].watch(tonight.gid, 45e3) && PARIS.progress(f, tonight.gid);
+  const deal = tonight && !tonight.onair && SPORTS[f.s].offer?.(form.player, f), hope = deal && (deal.gone || (deal.leg.p != null && `${percent(deal.leg.p)} de chance`)); // la chance du pari suivi, pour le match du jour
   const label = `Ne plus suivre ${f.name}, ${betName(f, f.s)}`, key = `f-${followKey(f)}-${f.stat}-${f.n}-${f.dir}`;
   const card = h('button', { type: 'button', class: 'card f-card', onclick: () => { if (form === 'erreur') forms.delete(followKey(f)); visit(f.s, f, f); } },
       h('span', { class: 'f-top' }, avatar(f), h('span', { class: 'txt' }, h('b', null, f.name), h('small', null, betName(f, f.s))), h('span', { class: 'val' }, value)),
       step,
       middle,
       (run || tonight) && h('span', { class: 'f-foot' }, run && h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run)}`),
-        tonight && h('span', { class: tonight.onair && !step ? 'onair' : null }, step ? tonight.text : tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`)));
+        tonight && h('span', { class: tonight.onair && !step ? 'onair' : null }, step ? tonight.text : tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`)),
+      hope && h('span', { class: 'f-hope' }, deal.gone ? h('b', { class: 'bad' }, hope) : [h('span', null, 'Ce match'), h('b', { class: 'num' }, hope)]));
   return S.editing ? h('div', { class: 'follow', 'data-k': `${key}-edit` }, h('button', { type: 'button', class: 'remove', 'aria-label': label, onclick: () => unfollow(f) }, icon('minus')), card) : swipe(key, card, label, () => unfollow(f));
 }
 

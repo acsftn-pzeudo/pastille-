@@ -299,6 +299,8 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 .f-top .val { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
 .f-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; font-weight: 600; }
 .f-foot > :last-child:not(:first-child) { color: var(--tint); }
+.f-hope { display: flex; justify-content: space-between; gap: 10px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
+.f-hope b { font-weight: 700; color: var(--ink); }
 .remove { flex: none; width: 44px; height: 44px; margin-left: -8px; display: grid; place-items: center; }
 .remove .i { width: 26px; height: 26px; padding: 5px; border-radius: 50%; background: #d02f30; color: #fff; stroke-width: 3; }
 

@@ -175,7 +175,7 @@ function day() {
   const count = list.reduce((n, e) => n + e.m.length, 0), room = view.all || count <= 10 ? 1e3 : 8;
   let left = room;
   const blocks = list.map((e) => { const some = e.m.slice(0, Math.max(0, left)); left -= some.length; return some.length > 0 && h('div', { class: 'event', 'data-k': e.id }, h('h3', null, h('span', { class: `dot-s s-${e.surface}` }), `${e.name}, ${SURFACE[e.surface]}`), h('div', { class: 'list' }, some.map((m) => line(e, m)))); });
-  const word = date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' });
+  const word = dateText(date, { weekday: 'long', day: 'numeric' });
   return h('section', { 'data-k': 'tennis-jour' }, h('h2', null, view.off ? `Matchs du ${word}` : 'Matchs du jour'),
     dayStrip(view.off, CIRCUIT.localDay, (off) => () => { Object.assign(view, { off, all: false }); render(); }),
     !value ? (error ? h('p', { class: 'note' }, 'Les matchs n\'ont pas pu être chargés, nouvel essai dans un instant.') : skeletonList(3)) : count ? blocks : nothing(),
@@ -202,7 +202,7 @@ function tips() {
 function nothing() {
   const next = CIRCUIT.coming(view.tour).value || [];
   return h('div', { class: 'card empty none' }, `Pas de match ${view.tour.toUpperCase()} ${view.off ? 'ce jour-là' : 'aujourd\'hui'}.`,
-    next.length > 0 && h('div', { class: 'coming' }, h('b', null, 'Prochains tournois'), next.map((e) => h('span', null, h('span', { class: `dot-s s-${e.surface}` }), h('span', null, e.name), h('small', null, `${SURFACE[e.surface]}, ${new Date(e.from).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`)))));
+    next.length > 0 && h('div', { class: 'coming' }, h('b', null, 'Prochains tournois'), next.map((e) => h('span', null, h('span', { class: `dot-s s-${e.surface}` }), h('span', null, e.name), h('small', null, `${SURFACE[e.surface]}, ${dateText(new Date(e.from), { day: 'numeric', month: 'short' })}`)))));
 }
 
 /* ---------- Classement ---------- */
@@ -216,7 +216,7 @@ function ranks(fallback) {
     h('div', { class: 'list ranks', 'data-k': `ranks-${tour}` }, rows.slice(3, view.ranks).map((x) => h('button', { type: 'button', class: 'item', 'data-k': `r-${x.e}`, onclick: () => go(tour, x.e, x.name) },
       h('b', { class: 'rank num' }, String(x.rank)), avatar(p(x)), h('span', { class: 'txt' }, h('b', null, x.name), h('small', null, points(x))), move(x), chevron()))),
     view.ranks < rows.length && h('button', { type: 'button', class: 'more', 'data-k': 'rank-more', onclick: () => { view.ranks = view.ranks < 50 ? 50 : 150; render(); } }, `Voir le top ${view.ranks < 50 ? 50 : 150}`),
-    value.at && h('p', { class: 'note' }, `Classement du ${new Date(value.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.`));
+    value.at && h('p', { class: 'note' }, `Classement du ${dateText(new Date(value.at), { day: 'numeric', month: 'long' })}.`));
 }
 async function go(tour, number, name, bet = { stat: 'win', n: 1, dir: 'over' }) {
   try {
@@ -334,5 +334,5 @@ function cards(e, m, [a, b]) {
   ];
 }
 
-return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now(), day(), tips(), duelCard(), BILAN.card(`tennis-${view.tour}`, view.level, 'tennis'), ranks(fallback)], tour: () => view.tour, inBet, forget, openDuel };
+return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now('tennis'), day(), tips(), duelCard(), BILAN.card(`tennis-${view.tour}`, view.level, 'tennis'), ranks(fallback)], tour: () => view.tour, inBet, forget, openDuel };
 })();

@@ -42,7 +42,7 @@ const season = (t) => live(`${key}-saison-${t.id}`, 6e5, async () => {
   return data.events.map((e) => E.gameFrom(e, teams)).filter(Boolean);
 });
 const mean = (list) => list.reduce((a, b) => a + b, 0) / (list.length || 1);
-const shortDay = (d) => d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+const shortDay = (d) => dateText(d, { weekday: 'short', day: 'numeric', month: 'short' });
 
 let tab = 'matchs', every = false;
 function openTeam(t, { keep = false, back = null } = {}) {

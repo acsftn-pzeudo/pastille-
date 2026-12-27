@@ -41,7 +41,7 @@ const BILAN = (() => {
     const file = past()?.[key] || {}, mine = log()[key] || {};
     return Object.keys({ ...file, ...mine }).sort().reverse().map((code) => [code, ((mine[code] || file[code])[at] || []).filter(Array.isArray)]).filter(([, l]) => l.length);
   }
-  const date = (code, how) => new Date(`${code}T12:00`).toLocaleDateString('fr-FR', how).replace(/(^| )1 /, (x) => x.replace('1', '1er')).replace(/^./, (x) => x.toUpperCase());
+  const date = (code, how) => dateText(new Date(`${code}T12:00`), how).replace(/^./, (x) => x.toUpperCase());
 
   function card(key, at, s = key) {
     settle(key);
