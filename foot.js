@@ -8,27 +8,32 @@ const ROOT = 'https://site.api.espn.com/apis/site/v2/sports/soccer', CORE = 'htt
 const sideNo = (w) => (w === 'home' ? 1 : 0), other = (w) => (w === 'home' ? 'away' : 'home');
 
 /* ---------- Compétitions ---------- */
-// Nom, poids (l'ordre à l'accueil), genre : l championnat, e coupe d'Europe, c autre coupe, n équipes nationales.
+// Nom, poids (l'ordre à l'accueil), genre : l championnat, e coupe continentale, c autre coupe, n équipes nationales ; puis le numéro d'ESPN.
 const CUPS = {
-  'fifa.world': ['Coupe du monde', 100, 'n'], 'uefa.champions': ['Ligue des champions', 96, 'e'], 'fra.1': ['Ligue 1', 90, 'l'], 'eng.1': ['Premier League', 88, 'l'], 'esp.1': ['Liga', 84, 'l'],
-  'ita.1': ['Serie A', 82, 'l'], 'ger.1': ['Bundesliga', 80, 'l'], 'uefa.europa': ['Ligue Europa', 78, 'e'], 'uefa.nations': ['Ligue des nations', 76, 'n'], 'fifa.worldq.uefa': ['Qualifs Coupe du monde', 74, 'n'],
-  'uefa.euroq': ['Qualifs Euro', 73, 'n'], 'uefa.europa.conf': ['Ligue Conférence', 70, 'e'], 'fra.super_cup': ['Trophée des champions', 69, 'c'], 'uefa.super_cup': ['Supercoupe d\'Europe', 68, 'c'],
-  'fra.coupe_de_france': ['Coupe de France', 66, 'c'], 'eng.fa': ['FA Cup', 60, 'c'], 'esp.copa_del_rey': ['Coupe du Roi', 58, 'c'], 'ita.coppa_italia': ['Coupe d\'Italie', 56, 'c'], 'ger.dfb_pokal': ['Coupe d\'Allemagne', 55, 'c'],
-  'eng.league_cup': ['Coupe de la Ligue anglaise', 54, 'c'], 'esp.super_cup': ['Supercoupe d\'Espagne', 53, 'c'], 'por.1': ['Liga Portugal', 50, 'l'], 'ned.1': ['Eredivisie', 48, 'l'], 'bel.1': ['Pro League', 46, 'l'], 'tur.1': ['Süper Lig', 44, 'l'],
-  'fra.2': ['Ligue 2', 43, 'l'], 'sco.1': ['Premiership écossaise', 36, 'l'], 'ksa.1': ['Saudi Pro League', 34, 'l'], 'usa.1': ['MLS', 32, 'l'], 'fifa.friendly': ['Matchs amicaux', 20, 'n'],
+  'fifa.world': ['Coupe du monde', 100, 'n', 606], 'uefa.euro': ['Euro', 98, 'n', 781], 'uefa.champions': ['Ligue des champions', 96, 'e', 775], 'fra.1': ['Ligue 1', 90, 'l', 710], 'eng.1': ['Premier League', 88, 'l', 700], 'esp.1': ['Liga', 84, 'l', 740],
+  'ita.1': ['Serie A', 82, 'l', 730], 'ger.1': ['Bundesliga', 80, 'l', 720], 'uefa.europa': ['Ligue Europa', 78, 'e', 776], 'uefa.nations': ['Ligue des nations', 76, 'n', 2395], 'caf.nations': ['CAN', 75, 'n', 3908], 'fifa.worldq.uefa': ['Qualifs Coupe du monde', 74, 'n', 786],
+  'uefa.euroq': ['Qualifs Euro', 73, 'n', 3947], 'conmebol.america': ['Copa América', 72, 'n', 780], 'fifa.cwc': ['Mondial des clubs', 71, 'c', 5501], 'uefa.europa.conf': ['Ligue Conférence', 70, 'e', 20296], 'fra.super_cup': ['Trophée des champions', 69, 'c', 8357], 'uefa.super_cup': ['Supercoupe d\'Europe', 68, 'c', 5462],
+  'fifa.intercontinental_cup': ['Coupe intercontinentale', 67, 'c', 22902], 'fra.coupe_de_france': ['Coupe de France', 66, 'c', 3952], 'uefa.champions_qual': ['Qualifs C1', 62, 'e', 19874], 'eng.fa': ['FA Cup', 60, 'c', 3918], 'esp.copa_del_rey': ['Coupe du Roi', 58, 'c', 3951], 'ita.coppa_italia': ['Coupe d\'Italie', 56, 'c', 3956],
+  'ger.dfb_pokal': ['Coupe d\'Allemagne', 55, 'c', 3954], 'eng.league_cup': ['Coupe de la Ligue anglaise', 54, 'c', 3920], 'esp.super_cup': ['Supercoupe d\'Espagne', 53, 'c', 8102], 'ita.super_cup': ['Supercoupe d\'Italie', 53, 'c', 8103], 'ger.super_cup': ['Supercoupe d\'Allemagne', 53, 'c', 8101], 'eng.charity': ['Community Shield', 53, 'c', 5329],
+  'por.1': ['Liga Portugal', 50, 'l', 715], 'ned.1': ['Eredivisie', 48, 'l', 725], 'bel.1': ['Pro League', 46, 'l', 3901], 'tur.1': ['Süper Lig', 44, 'l', 3946], 'fra.2': ['Ligue 2', 43, 'l', 3926], 'eng.2': ['Championship', 42, 'l', 3914], 'ger.2': ['Bundesliga 2', 41, 'l', 3927], 'esp.2': ['Liga 2', 40, 'l', 3921], 'ita.2': ['Serie B', 39, 'l', 3931],
+  'conmebol.libertadores': ['Copa Libertadores', 38, 'e', 783], 'uefa.europa_qual': ['Qualifs C3', 37, 'e', 19887], 'sco.1': ['Premiership écossaise', 36, 'l', 735], 'ksa.1': ['Saudi Pro League', 34, 'l', 21231], 'bra.1': ['Brasileirão', 33, 'l', 630], 'usa.1': ['MLS', 32, 'l', 770], 'arg.1': ['Liga argentine', 31, 'l', 745],
+  'afc.asian.cup': ['Coupe d\'Asie', 29, 'n', 20219], 'caf.nations_qual': ['Qualifs CAN', 28, 'n', 8315], 'fifa.worldq.caf': ['Qualifs Mondial, Afrique', 27, 'n', 790], 'fifa.worldq.conmebol': ['Qualifs Mondial, Am. du Sud', 27, 'n', 787], 'fifa.worldq.afc': ['Qualifs Mondial, Asie', 26, 'n', 789], 'fifa.worldq.concacaf': ['Qualifs Mondial, Am. du Nord', 26, 'n', 788],
+  'concacaf.gold': ['Gold Cup', 25, 'n', 4004], 'mex.1': ['Liga MX', 24, 'l', 760], 'gre.1': ['Super League grecque', 24, 'l', 3955], 'aut.1': ['Bundesliga autrichienne', 23, 'l', 3907], 'den.1': ['Superliga danoise', 22, 'l', 3913], 'swe.1': ['Allsvenskan', 21, 'l', 3945], 'nor.1': ['Eliteserien', 21, 'l', 3960],
+  'fifa.friendly': ['Matchs amicaux', 20, 'n', 3922], 'rus.1': ['Premier Liga russe', 19, 'l', 3939], 'eng.3': ['League One', 18, 'l', 3915], 'por.taca.portugal': ['Coupe du Portugal', 18, 'c', 20922], 'ned.cup': ['Coupe des Pays-Bas', 18, 'c', 3957], 'conmebol.sudamericana': ['Copa Sudamericana', 17, 'e', 5454], 'uefa.europa.conf_qual': ['Qualifs C4', 17, 'e', 20221],
+  'caf.champions': ['Ligue des champions africaine', 16, 'e', 2391], 'afc.champions': ['Ligue des champions asiatique', 16, 'e', 3902], 'concacaf.champions': ['Coupe des champions, Am. du Nord', 16, 'e', 5699], 'concacaf.nations.league': ['Ligue des nations, Am. du Nord', 15, 'n', 19267], 'jpn.1': ['J1 League', 14, 'l', 750], 'col.1': ['Liga colombienne', 13, 'l', 650],
+  'chi.1': ['Liga chilienne', 12, 'l', 640], 'uru.1': ['Liga uruguayenne', 11, 'l', 680], 'ecu.1': ['LigaPro Équateur', 10, 'l', 660], 'per.1': ['Liga 1 Pérou', 9, 'l', 670], 'par.1': ['Liga paraguayenne', 8, 'l', 3934], 'rsa.1': ['Premiership sud-africaine', 7, 'l', 3937], 'aus.1': ['A-League', 6, 'l', 3906], 'chn.1': ['Super League chinoise', 5, 'l', 8376], 'ind.1': ['Super League indienne', 4, 'l', 8316],
 };
-const POLLED = Object.keys(CUPS), BIG = ['fra.1', 'eng.1', 'esp.1', 'ita.1', 'ger.1'];
-const OLD = { // vues seulement dans l'historique d'un joueur
-  'fifa.cwc': 'Mondial des clubs', 'fifa.intercontinental_cup': 'Coupe intercontinentale', 'fra.coupe_de_la_ligue': 'Coupe de la Ligue', 'uefa.champions_qual': 'Qualifs C1', 'uefa.europa_qual': 'Qualifs C3', 'uefa.euro': 'Euro',
-  'eng.charity': 'Community Shield', 'fifa.confederations': 'Coupe des Confédérations', 'concacaf.gold': 'Gold Cup', 'afc.asian.cup': 'Coupe d\'Asie', 'uefa.super_cup_qual': 'Supercoupe d\'Europe', 'ita.super_cup': 'Supercoupe d\'Italie', 'ger.super_cup': 'Supercoupe d\'Allemagne', 'conmebol.america': 'Copa América', 'caf.nations': 'CAN', 'eng.2': 'Championship', 'esp.2': 'Liga 2', 'ita.2': 'Serie B', 'ger.2': 'Bundesliga 2',
-  'bra.1': 'Brasileirão', 'arg.1': 'Liga argentine', 'fifa.worldq.conmebol': 'Qualifs Coupe du monde', 'fifa.worldq.caf': 'Qualifs Coupe du monde', 'fifa.worldq.afc': 'Qualifs Coupe du monde',
-};
-const LANDS = { aut: 'Autriche', nor: 'Norvège', sui: 'Suisse', den: 'Danemark', swe: 'Suède', gre: 'Grèce', cro: 'Croatie', rus: 'Russie', ukr: 'Ukraine', cze: 'Tchéquie', pol: 'Pologne', rou: 'Roumanie', srb: 'Serbie', isr: 'Israël', cyp: 'Chypre', jpn: 'Japon', kor: 'Corée', chn: 'Chine', aus: 'Australie', qat: 'Qatar', uae: 'Émirats', mex: 'Mexique', col: 'Colombie', uru: 'Uruguay', chi: 'Chili', ecu: 'Équateur', par: 'Paraguay', per: 'Pérou', rsa: 'Afrique du Sud', mar: 'Maroc', tun: 'Tunisie', alg: 'Algérie', egy: 'Égypte' };
+const BIG = ['fra.1', 'eng.1', 'esp.1', 'ger.1', 'ita.1'], BY_ID = new Map(Object.entries(CUPS).map(([lg, [, , , n]]) => [String(n), lg]));
+const OLD = { 'fra.coupe_de_la_ligue': 'Coupe de la Ligue', 'fifa.confederations': 'Coupe des Confédérations', 'uefa.super_cup_qual': 'Supercoupe d\'Europe' }; // vues seulement dans l'historique d'un joueur
+const LANDS = { fra: 'France', eng: 'Angleterre', esp: 'Espagne', ita: 'Italie', ger: 'Allemagne', por: 'Portugal', ned: 'Pays-Bas', bel: 'Belgique', tur: 'Turquie', sco: 'Écosse', ksa: 'Arabie saoudite', usa: 'États-Unis', bra: 'Brésil', arg: 'Argentine', ind: 'Inde', aut: 'Autriche', nor: 'Norvège', sui: 'Suisse', den: 'Danemark', swe: 'Suède', gre: 'Grèce', cro: 'Croatie', rus: 'Russie', ukr: 'Ukraine', cze: 'Tchéquie', pol: 'Pologne', rou: 'Roumanie', srb: 'Serbie', isr: 'Israël', cyp: 'Chypre', jpn: 'Japon', kor: 'Corée', chn: 'Chine', aus: 'Australie', qat: 'Qatar', uae: 'Émirats', mex: 'Mexique', col: 'Colombie', uru: 'Uruguay', chi: 'Chili', ecu: 'Équateur', par: 'Paraguay', per: 'Pérou', rsa: 'Afrique du Sud', mar: 'Maroc', tun: 'Tunisie', alg: 'Algérie', egy: 'Égypte' };
+// « Championnat allemand », « ligue espagnole » : comment on les demande dans la recherche.
+const SAID = { fra: 'francais', eng: 'anglais', esp: 'espagnol', ita: 'italien', ger: 'allemand', por: 'portugais', ned: 'neerlandais hollandais hollande', bel: 'belge', tur: 'turc turque', sco: 'ecossais', ksa: 'saoudien arabe', usa: 'americain', bra: 'bresilien', arg: 'argentin', mex: 'mexicain', gre: 'grec', aut: 'autrichien', den: 'danois', swe: 'suedois', nor: 'norvegien', rus: 'russe', jpn: 'japonais', chn: 'chinois', aus: 'australien', ind: 'indien', rsa: 'sud-africain', col: 'colombien', chi: 'chilien', uru: 'uruguayen', per: 'peruvien', ecu: 'equatorien', par: 'paraguayen' };
+const landOf = (lg) => (/^[a-z]{3}\./.test(lg) && LANDS[lg.slice(0, 3)]) || '';
 const cupName = (lg) => CUPS[lg]?.[0] || OLD[lg] || (/^[a-z]{3}\.\d$/.test(lg) && LANDS[lg.slice(0, 3)] ? `D${lg.at(-1)} ${LANDS[lg.slice(0, 3)]}` : 'Autre compétition');
-const SMALL = { 'uefa.champions': 'C1', 'uefa.europa': 'C3', 'uefa.europa.conf': 'C4', 'fifa.intercontinental_cup': 'Interconti.', 'fra.super_cup': 'Supercoupe', 'uefa.super_cup': 'Supercoupe', 'esp.super_cup': 'Supercoupe', 'ita.super_cup': 'Supercoupe', 'ger.super_cup': 'Supercoupe', 'eng.league_cup': 'Coupe Ligue', 'fifa.worldq.uefa': 'Qualifs Mondial', 'fifa.confederations': 'Confédérations' }; // sur une ligne de téléphone
+const SMALL = { 'uefa.champions': 'C1', 'uefa.europa': 'C3', 'uefa.europa.conf': 'C4', 'fifa.intercontinental_cup': 'Interconti.', 'fra.super_cup': 'Supercoupe', 'uefa.super_cup': 'Supercoupe', 'esp.super_cup': 'Supercoupe', 'ita.super_cup': 'Supercoupe', 'ger.super_cup': 'Supercoupe', 'eng.league_cup': 'Coupe Ligue', 'fifa.worldq.uefa': 'Qualifs Mondial', 'caf.champions': 'C1 Afrique', 'afc.champions': 'C1 Asie', 'conmebol.libertadores': 'Libertadores', 'conmebol.sudamericana': 'Sudamericana', 'concacaf.champions': 'C1 Am. du Nord', 'concacaf.nations.league': 'Ligue des nations', 'fifa.confederations': 'Confédérations' }; // sur une ligne de téléphone
 const SHOWS = /^club\.friendly|joan_gamper|champs_cup|friendly.*club/; // tournois amicaux entre clubs : pas de vrais matchs
 const kindOfCup = (lg) => CUPS[lg]?.[2] || (/cwc|intercontinental|super_cup/.test(lg) ? 'c' : /^(fifa|uefa\.(nations|euro)|conmebol\.america|caf\.nations|afc\.asian|concacaf\.(gold|nations))/.test(lg) ? 'n' : /^(uefa|conmebol|afc|caf|concacaf)\./.test(lg) ? 'e' : /\.\d$/.test(lg) ? 'l' : 'c');
-const CALENDAR = ['usa.1', 'bra.1', 'arg.1']; // championnats joués sur une année civile
+const CALENDAR = ['usa.1', 'bra.1', 'arg.1', 'swe.1', 'nor.1', 'col.1', 'chi.1', 'uru.1', 'per.1', 'ecu.1', 'par.1', 'chn.1']; // championnats joués sur une année civile
 const yearOf = (lg) => (CALENDAR.includes(lg) ? new Date().getFullYear() : CURRENT);
 
 // Douze téléchargements à la fois, pour ne pas saturer la connexion.
@@ -65,14 +70,23 @@ function who(t) {
 // Les équipes qu'on peut chercher, et le championnat de chacune.
 const SOURCES = [...BIG, 'por.1', 'ned.1', 'bel.1', 'fra.2', 'tur.1', 'sco.1', 'ksa.1', 'usa.1', 'uefa.nations', 'fifa.world'];
 let booked = null;
-const book = () => once('equipes', 864e5, () => disk.use('foot-equipes', 864e6, async () => {
-  const all = await Promise.allSettled(SOURCES.map(async (lg) => (await pooled(`${ROOT}/${lg}/teams?limit=60`)).sports[0].leagues[0].teams.map(({ team }) => ({ ...who(team), ...(kindOfCup(lg) === 'l' && { lg }) })))), out = new Map();
-  if (all.filter((x) => x.status === 'rejected').length > 3) throw all.find((x) => x.status === 'rejected').reason;
+const readTeams = async (list) => {
+  const all = await Promise.allSettled(list.map(async (lg) => (await pooled(`${ROOT}/${lg}/teams?limit=60`)).sports[0].leagues[0].teams.map(({ team }) => ({ ...who(team), ...(kindOfCup(lg) === 'l' && { lg }) })))), out = new Map();
+  if (all.filter((x) => x.status === 'rejected').length > list.length / 5) throw all.find((x) => x.status === 'rejected').reason;
   all.flatMap((x) => x.value || []).forEach((t) => { if (!out.has(t.id)) out.set(t.id, t); });
   return [...out.values()];
-})).then((list) => { if (!booked) { booked = new Map(list.map((t) => [t.id, t])); list.forEach((t) => { if (!inks.has(t.id)) inks.set(t.id, t.color); }); } return list; });
+};
+const book = () => once('equipes', 864e5, () => disk.use('foot-equipes', 864e6, () => readTeams(SOURCES))).then((list) => { if (!booked) { booked = new Map(list.map((t) => [t.id, t])); list.forEach((t) => { if (!inks.has(t.id)) inks.set(t.id, t.color); }); } return list; });
+// Les clubs des autres championnats, demandés seulement pour la recherche.
+const MORE = Object.keys(CUPS).filter((lg) => CUPS[lg][2] === 'l' && !SOURCES.includes(lg));
+const everyone = async () => {
+  const [, more] = await Promise.all([book(), once('equipes-plus', 864e5, () => disk.use('foot-equipes-plus', 864e6, () => readTeams(MORE))).catch(() => [])]);
+  more.forEach((t) => { if (!booked.has(t.id)) booked.set(t.id, t); });
+  return [...booked.values()];
+};
 let asking = false;
-const homeLeague = (id) => { if (!booked && !asking) { asking = true; book().then(redraw, () => {}).then(() => { asking = false; }); } return booked?.get(id)?.lg || null; };
+const homes = new Map(); // le championnat d'un club, appris en lisant les programmes
+const homeLeague = (id) => { if (!booked && !asking) { asking = true; book().then(redraw, () => {}).then(() => { asking = false; }); } return booked?.get(id)?.lg || homes.get(id) || null; };
 
 const noDark = new Set(), noLogo = new Set(); // logos absents chez ESPN : on ne les redemande pas à chaque affichage
 function logo(t, dark) {
@@ -136,22 +150,33 @@ function gameOf(e, lg) {
   const c = e.competitions?.[0], status = c?.status || e.status, [one, two] = ['home', 'away'].map((w) => c?.competitors.find((x) => x.homeAway === w));
   if (!status || !one?.team || !two?.team) return null;
   const { type } = status, side = (x) => ({ ...who(x.team), score: Number(x.score?.value ?? x.score) || 0, record: (x.records?.[0]?.summary || '').replace(/^(\d+)-(\d+)-(\d+)$/, '$1V $2N $3D'), ...(type.completed && { won: Boolean(x.winner) }) });
+  if (kindOfCup(lg) === 'l' && Math.abs(Date.now() - new Date(e.date)) < 1e10) [one, two].forEach((x) => homes.set(String(x.team.id), lg));
   return { id: String(e.id), date: new Date(e.date), state: /POSTPONED|CANCELED/.test(type.name) ? 'pre' : type.state, done: Boolean(type.completed), home: side(one), away: side(two), lg, cup: cupName(lg), line: null, spread: 0, note: E.clockNote(status) || (type.state === 'post' ? 'Terminé' : '') };
 }
-// Tous les championnats sont lus une fois, puis seuls ceux qui jouent sont relus à chaque passage ; les autres toutes les 30 minutes.
+// Un match du programme ; ses cotes sont gardées au passage.
+function readGame(e, lg) {
+  const g = gameOf(e, lg);
+  if (g?.state === 'pre') E.quote(g.id, oddsOf(e.competitions[0].odds?.find((o) => o?.moneyline || o?.drawOdds)));
+  return g;
+}
+// Une seule demande donne les matchs du jour de toutes les compétitions, relue toutes les 30 minutes. Entre-temps, seules celles qui jouent sont relues.
 const days = new Map();
 async function readDay(code) {
-  const box = days.get(code) || days.set(code, {}).get(code), at = Date.now();
-  const hot = (g) => g.state === 'in' || (g.state === 'pre' && !g.note && g.date - at < 6e5);
-  const need = POLLED.filter((lg) => !box[lg] || at - box[lg].at > (box[lg].list.some(hot) ? 15e3 : 18e5));
-  const got = await Promise.allSettled(need.map(async (lg) => {
-    const data = await getJSON(`${ROOT}/${lg}/scoreboard?dates=${code.replaceAll('-', '')}`);
-    const list = (data.events || []).map((e) => { const g = gameOf(e, lg); if (g?.state === 'pre') E.quote(g.id, oddsOf(e.competitions[0].odds?.find((o) => o?.moneyline || o?.drawOdds))); return g; }).filter(Boolean);
-    box[lg] = { at: Date.now(), list };
-  }));
-  const bad = got.filter((x) => x.status === 'rejected');
-  if (bad.length && (bad.length === POLLED.length || !Object.keys(box).length || (bad.length === need.length && need.some((lg) => box[lg]?.list.some(hot))))) throw bad[0].reason;
-  return POLLED.flatMap((lg) => box[lg]?.list || []).map((g) => ({ ...g, ...E.quote(g.id) })).sort((a, b) => a.date - b.date);
+  const box = days.get(code) || days.set(code, { at: 0, cups: new Map() }).get(code), date = code.replaceAll('-', ''), list = () => [...box.cups.values()].flatMap((x) => x.list);
+  const hot = (g) => g.state === 'in' || (g.state === 'pre' && !g.note && g.date - Date.now() < 6e5), put = (lg, events) => box.cups.set(lg, { at: Date.now(), list: events.map((e) => readGame(e, lg)).filter(Boolean) });
+  if (Date.now() - box.at > 18e5) {
+    try {
+      const by = new Map();
+      for (const e of (await getJSON(`${ROOT}/all/scoreboard?dates=${date}&limit=500`)).events || []) { const lg = BY_ID.get(/~l:(\d+)/.exec(e.uid || '')?.[1]); if (lg) by.set(lg, [...(by.get(lg) || []), e]); }
+      box.cups.clear();
+      by.forEach((events, lg) => put(lg, events));
+      box.at = Date.now();
+    } catch (e) { if (!box.at) throw e; }
+  }
+  const need = [...box.cups].filter(([, x]) => x.list.some(hot) && Date.now() - x.at > 15e3).map(([lg]) => lg);
+  const got = await Promise.allSettled(need.map(async (lg) => put(lg, (await pooled(`${ROOT}/${lg}/scoreboard?dates=${date}`)).events || [])));
+  if (got.length && got.every((x) => x.status === 'rejected') && list().some((g) => g.state === 'in')) throw got[0].reason; // le direct ne répond plus : on le dit
+  return list().map((g) => ({ ...g, ...E.quote(g.id) })).sort((a, b) => a.date - b.date);
 }
 // À l'accueil : le direct d'abord, puis tes équipes, puis une compétition après l'autre, de la plus suivie à la moins suivie.
 const weight = (lg) => CUPS[lg]?.[1] || 0;
@@ -663,13 +688,66 @@ const tableOf = (lg) => live(`foot-classement-${lg}`, 9e5, () => disk.use(`foot-
       .sort((a, b) => a.at - b.at || b.pts - a.pts).map((r, i) => ({ ...r, rank: i + 1 })),
   }));
 }));
-const champ = () => { const lg = store.get('foot-champ', 'fra.1'); return TABLES.includes(lg) ? lg : 'fra.1'; };
+const champ = () => { const lg = store.get('foot-champ', 'fra.1'); return CUPS[lg] ? lg : 'fra.1'; };
+const ranked = (lg) => CUPS[lg][2] !== 'c' && !/friendly|_qual$/.test(lg); // les coupes à élimination directe n'ont pas de classement
 function rowOf(id) {
   const lg = homeLeague(id), all = lg && tableOf(lg).value;
   for (const part of all || []) { const r = part.rows.find((x) => x.id === id); if (r) return { ...r, half: part.name }; }
   return null;
 }
-const picker = () => h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Championnat', 'data-rail': 'champs' }, TABLES.map((lg) => h('button', { type: 'button', class: 'chip', 'data-k': `ch-${lg}`, 'aria-pressed': String(lg === champ()), onclick: () => { store.set('foot-champ', lg); redraw(); } }, cupName(lg))));
+const picker = () => h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Championnat', 'data-rail': 'champs' }, [...(TABLES.includes(champ()) ? [] : [champ()]), ...TABLES].map((lg) => h('button', { type: 'button', class: 'chip', 'data-k': `ch-${lg}`, 'aria-pressed': String(lg === champ()), onclick: () => { store.set('foot-champ', lg); redraw(); } }, cupName(lg))));
+
+/* ---------- Page d'un championnat ---------- */
+const GROUPS = [
+  ['Les grands championnats', BIG], ['Coupes d\'Europe', ['uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'uefa.super_cup', 'uefa.champions_qual', 'uefa.europa_qual', 'uefa.europa.conf_qual']],
+  ['Autres championnats d\'Europe', ['por.1', 'ned.1', 'bel.1', 'tur.1', 'sco.1', 'gre.1', 'aut.1', 'den.1', 'swe.1', 'nor.1', 'rus.1']], ['Deuxièmes et troisièmes divisions', ['fra.2', 'eng.2', 'ger.2', 'esp.2', 'ita.2', 'eng.3']],
+  ['Coupes nationales', ['fra.coupe_de_france', 'fra.super_cup', 'eng.fa', 'eng.league_cup', 'eng.charity', 'esp.copa_del_rey', 'esp.super_cup', 'ita.coppa_italia', 'ita.super_cup', 'ger.dfb_pokal', 'ger.super_cup', 'por.taca.portugal', 'ned.cup']],
+  ['Équipes nationales', ['fifa.world', 'uefa.euro', 'uefa.nations', 'fifa.worldq.uefa', 'uefa.euroq', 'caf.nations', 'caf.nations_qual', 'conmebol.america', 'afc.asian.cup', 'concacaf.gold', 'concacaf.nations.league', 'fifa.worldq.caf', 'fifa.worldq.conmebol', 'fifa.worldq.afc', 'fifa.worldq.concacaf', 'fifa.friendly']],
+  ['Amériques', ['bra.1', 'arg.1', 'usa.1', 'mex.1', 'col.1', 'chi.1', 'uru.1', 'ecu.1', 'per.1', 'par.1', 'conmebol.libertadores', 'conmebol.sudamericana', 'concacaf.champions']], ['Asie, Afrique, Océanie', ['ksa.1', 'jpn.1', 'chn.1', 'ind.1', 'aus.1', 'rsa.1', 'caf.champions', 'afc.champions']], ['Entre continents', ['fifa.cwc', 'fifa.intercontinental_cup']],
+];
+const RAIL = [...BIG, 'uefa.champions', 'uefa.europa', 'por.1', 'ned.1', 'bel.1', 'tur.1', 'ksa.1'];
+// Le drapeau du pays, ou le logo de la compétition.
+const MARKS = { 'fifa.world': 4, 'uefa.euro': 74, 'uefa.champions': 2, 'uefa.europa': 2310, 'uefa.europa.conf': 20296, 'uefa.nations': 2395, 'fifa.worldq.uefa': 67, 'uefa.euroq': 56, 'uefa.super_cup': 1272, 'fifa.friendly': 53, 'conmebol.libertadores': 58, 'conmebol.sudamericana': 1208, 'concacaf.champions': 2298, 'afc.champions': 2200, 'caf.champions': 2391, 'fifa.cwc': 1932, 'caf.nations': 76, 'conmebol.america': 83, 'afc.asian.cup': 2243, 'concacaf.gold': 59, 'concacaf.nations.league': 2406, 'fifa.worldq.conmebol': 65, 'fifa.worldq.caf': 63, 'fifa.worldq.afc': 62, 'fifa.worldq.concacaf': 64, 'uefa.champions_qual': 2, 'uefa.europa_qual': 2310, 'uefa.europa.conf_qual': 20296, 'caf.nations_qual': 76 };
+const mark = (lg) => {
+  const land = landOf(lg), src = land ? `countries/500/${lg.slice(0, 3)}` : MARKS[lg] && `leaguelogos/soccer/500${matchMedia('(prefers-color-scheme: dark)').matches ? '-dark' : ''}/${MARKS[lg]}`;
+  return h('span', { class: 'crest', 'aria-hidden': 'true' }, SMALL[lg]?.slice(0, 3) || cupName(lg).slice(0, 3).toUpperCase(), src && h('img', { alt: '', loading: 'lazy', class: land ? 'flag' : null, src: `https://a.espncdn.com/combiner/i?img=/i/${land ? 'teamlogos/' : ''}${src}.png&w=160&h=160&transparent=true`, onerror: (e) => e.target.remove() }));
+};
+// Les jours où un championnat joue. Les coupes ne donnent que des périodes : rien à en tirer.
+const agenda = (lg) => live(`foot-agenda-${lg}`, 36e5, () => disk.use(`foot-agenda-${lg}`, 432e5, async () => ((await pooled(`${ROOT}/${lg}/scoreboard?dates=${E.dayCode().replaceAll('-', '')}`)).leagues?.[0]?.calendar || []).filter((x) => typeof x === 'string').map((x) => x.slice(0, 10)))).value;
+// Ce qui attend un championnat : en direct, aujourd'hui, ou la date de sa prochaine journée.
+function stateOf(lg, ask) {
+  const now = (E.day().value || []).filter((g) => g.lg === lg);
+  if (now.some((g) => g.state === 'in')) return { on: true, text: 'En direct' };
+  if (now.some((g) => g.state === 'pre' && !g.note)) return { text: 'Aujourd\'hui' };
+  const code = ask && agenda(lg)?.find((x) => x > E.dayCode());
+  return code ? { text: dateText(new Date(`${code}T12:00:00`), { weekday: 'short', day: 'numeric', month: 'short' }) } : null;
+}
+// Ses matchs, lus mois par mois : celui-ci et le suivant, puis plus loin s'il est en pause.
+const over = (g) => g.state === 'post' && !/Reporté|Annulé/.test(g.note), coming = (g) => g.state !== 'post' && !/Reporté|Annulé/.test(g.note) && (g.state === 'in' || g.date > Date.now() - 72e5);
+const matchesOf = (lg) => live(`foot-mois-${lg}`, 6e5, async () => (await disk.use(`foot-mois-${lg}`, 6e5, async () => {
+  const month = (n) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const read = async (n) => ((await pooled(`${ROOT}/${lg}/scoreboard?dates=${month(n)}&limit=300`)).events || []).map((e) => readGame(e, lg)).filter(Boolean);
+  const list = (await Promise.all([read(0), read(1)])).flat();
+  for (let n = 2; n < 5 && !list.some(coming); n += 1) list.push(...await read(n));
+  for (let n = -1; n > -4 && !list.some(over); n -= 1) list.push(...await read(n));
+  return [...new Map(list.map((g) => [g.id, g])).values()].sort((a, b) => a.date - b.date);
+})).map((g) => ({ ...g, date: new Date(g.date), ...E.quote(g.id) })));
+function leagueGames(lg) {
+  const box = matchesOf(lg), all = (box.value || []).map((g) => E.findGame(g.id) || g);
+  return { ready: Boolean(box.value), error: box.error, next: all.filter(coming), past: all.filter(over).reverse() };
+}
+// La recherche : « ligue 1 », « bundesliga », « championnat espagnol », « ligue allemande ».
+function findCups(name) {
+  const q = plain(name), word = q.replace(/\b(?:ligues?|liga|league|championnats?|foot(?:ball)?|coupe|de|du|d'|la|le|l'|en)(?![a-z0-9])\s*/g, '').trim();
+  if (q.length < 3) return [];
+  const asks = /ligue|championnat|league|division|foot/.test(q) && word.length > 2;
+  return Object.keys(CUPS).map((lg) => {
+    const full = plain(CUPS[lg][0]), land = plain(landOf(lg)), said = (SAID[lg.slice(0, 3)] || '').split(' ').filter(Boolean);
+    const hit = full === q ? 4 : full.startsWith(q) ? 3 : full.split(' ').some((w) => w.length > 3 && w.startsWith(q)) ? 2 : land && CUPS[lg][2] === 'l' && ((asks && (land.startsWith(word) || said.some((w) => word.startsWith(w)))) || land === q) ? 1 : 0;
+    return { lg, hit };
+  }).filter((x) => x.hit).sort((a, b) => (b.hit > 3) - (a.hit > 3) || CUPS[b.lg][1] - CUPS[a.lg][1]).slice(0, 3).map(({ lg }) => ({ lg, name: cupName(lg), sub: ['Compétition', landOf(lg)].filter(Boolean).join(' · ') }));
+}
+
 // Les 5 meilleures et les 5 moins bonnes défenses (et attaques) d'un championnat, saison par saison.
 const ranksNow = {};
 const ranksOf = (lg, y) => once(`rangs-${lg}-${y}`, 216e5, () => disk.use(`foot-rangs-${lg}-${y}`, y < CURRENT ? 26e8 : 432e5, async () => {
@@ -786,23 +864,27 @@ async function next(id, team) {
 }
 
 /* ---------- Les données, à la place d'ESPN pour une seule ligue ---------- */
+const scorersOf = async (lg) => {
+  const data = await pooled(`${ROOT}/${lg}/statistics`), list = (name) => (data.stats?.find((x) => x.name === name)?.leaders || []).slice(0, 12).map(({ value, displayValue, athlete: a }) => ({ id: String(a.id), name: a.displayName, color: a.team ? who(a.team).color : '2a313c', photo: null, team: a.team ? (kindOfCup(lg) === 'n' ? french(a.team.displayName) : a.team.displayName) : cupName(lg), value, games: Number(/Matches: (\d+)/.exec(displayValue)?.[1]) || 1 }));
+  return { g: list('goalsLeaders'), a: list('assistsLeaders') };
+};
 const leaders = () => once('buteurs', 36e5, async () => {
-  const all = await Promise.allSettled(BIG.map(async (lg) => {
-    const data = await pooled(`${ROOT}/${lg}/statistics`), list = (name) => (data.stats?.find((x) => x.name === name)?.leaders || []).slice(0, 12).map(({ value, displayValue, athlete: a }) => ({ id: String(a.id), name: a.displayName, color: a.team ? who(a.team).color : '2a313c', photo: null, team: a.team?.displayName || cupName(lg), value, games: Number(/Matches: (\d+)/.exec(displayValue)?.[1]) || 1 }));
-    return { g: list('goalsLeaders'), a: list('assistsLeaders') };
-  })), good = all.filter((x) => x.status === 'fulfilled').map((x) => x.value);
+  const all = await Promise.allSettled(BIG.map(scorersOf)), good = all.filter((x) => x.status === 'fulfilled').map((x) => x.value);
   if (!good.length) throw all[0].reason;
   return good;
 });
 const own = {
-  book, readDay, sort, logo, match, next, rowOf, picker,
+  book, everyone, readDay, sort, logo, match, next, rowOf, picker, mark, stateOf, leagueGames, findCups, ranked, champ, rail: RAIL, groups: GROUPS, order: (list) => [...list].sort((a, b) => weight(b) - weight(a)), cupName, landOf, setChamp: (lg) => store.set('foot-champ', lg),
+  scorers: (lg) => live(`foot-buteurs-${lg}`, 36e5, () => disk.use(`foot-buteurs-${lg}`, 108e5, () => scorersOf(lg))),
   table: () => tableOf(champ()),
   gameFrom: (e, teams) => { const g = e.competitions?.[0]?.status && gameOf(e, e.league?.slug || ''); if (!g) return null; for (const w of ORDER) { const t = teams.find((x) => x.id === g[w].id); if (t) g[w].color = t.color; } return { ...g, ...E.quote(g.id) }; },
   // Les matchs joués et à venir d'une équipe. Les amicaux entre clubs ne comptent pas.
   async schedule(id) {
     await book().catch(() => {});
     const at = `${ROOT}/all/teams/${id}/schedule`, [past, soon] = await Promise.all([pooled(`${at}?season=${yearOf(homeLeague(id))}`), pooled(`${at}?fixture=true`).catch(() => null)]), all = new Map();
-    for (const e of [...(past.events || []), ...(soon?.events || [])]) if (!SHOWS.test(e.league?.slug || '') && e.competitions?.[0]?.competitors?.length === 2) all.set(String(e.id), e);
+    // Championnat sur une année civile : au printemps, la saison d'avant compte encore.
+    const before = CALENDAR.includes(homeLeague(id)) && new Date().getMonth() < 5 ? await pooled(`${at}?season=${yearOf(homeLeague(id)) - 1}`).catch(() => null) : null;
+    for (const e of [...(before?.events || []), ...(past.events || []), ...(soon?.events || [])]) if (!SHOWS.test(e.league?.slug || '') && e.competitions?.[0]?.competitors?.length === 2) all.set(String(e.id), e);
     return { events: [...all.values()].sort((a, b) => new Date(a.date) - new Date(b.date)) };
   },
   // Les compositions tombent environ une heure avant : l'analyse est alors refaite plus souvent.

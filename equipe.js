@@ -20,21 +20,84 @@ const table = () => (own ? own.table() : live(`${key}-classement`, 9e5, () => di
   }));
 })));
 const rowOf = (id) => { if (own) return own.rowOf(id); for (const half of table().value || []) { const r = half.rows.find((x) => x.id === id); if (r) return { ...r, half: half.name }; } return null; };
-const place = (r) => `${E.nth(r.rank).replace('le', '1er')} ${own ? `de ${r.half}` : `à l'${r.half}`}`;
+const inside = (name) => (/^Groupe/.test(name) ? `du ${name.replace('G', 'g')}` : /^(?:Est|Ouest)$/.test(name) ? `à l'${name}` : /^[AEÉIOU]/.test(name) ? `d'${name}` : `de ${name}`);
+const place = (r) => `${E.nth(r.rank).replace('le', '1er')} ${own ? inside(r.half) : `à l'${r.half}`}`;
 
 let half = 0;
+const tableRow = (r) => h('button', { type: 'button', class: 'item', 'data-k': `rk-${r.id}`, 'aria-label': `${r.rank}. ${r.full}, ${C.cols.map(([t, get]) => `${t} ${get(r)}`).join(', ')}`, onclick: () => openTeam(r, { keep: true }) },
+  h('span', { class: 'rank num' }, String(r.rank)), E.teamBadge(r), h('span', { class: 'txt' }, h('b', null, r.name)), C.cols.map(([, get], i) => h('span', { class: `bx num ${i ? '' : 'main'}` }, get(r))));
+const tableParts = (parts) => [...parts.filter(([, rows]) => rows.length).map(([title, rows], i) => h('div', { class: `list boxscore table ${own ? 'slim' : ''}`, 'data-k': `t-${i}-${title}` },
+  h('div', { class: 'bx-head', 'aria-hidden': 'true' }, h('span', null, title), C.cols.map(([t]) => h('span', null, i ? '' : t))), rows.map(tableRow))), h('p', { class: 'note' }, C.tableNote)];
+const noTable = (box) => (box.error ? h('p', { class: 'empty' }, 'Le classement n\'a pas pu être chargé, nouvel essai dans un instant.') : skeletonList(9));
 function openTable() {
-  openSheet(own ? 'Classements' : `Classement ${label}`, () => {
-    const box = table(), all = box.value, wait = !all && (box.error ? h('p', { class: 'empty' }, 'Le classement n\'a pas pu être chargé, nouvel essai dans un instant.') : skeletonList(9));
-    if (wait) return own ? [own.picker(), wait] : wait;
+  if (own) { openLeague(own.champ(), 'table'); return; }
+  openSheet(`Classement ${label}`, () => {
+    const box = table(), all = box.value;
+    if (!all) return noTable(box);
     half = Math.min(half, all.length - 1);
-    const row = (r) => h('button', { type: 'button', class: 'item', 'data-k': `rk-${r.id}`, 'aria-label': `${r.rank}. ${r.full}, ${C.cols.map(([t, get]) => `${t} ${get(r)}`).join(', ')}`, onclick: () => openTeam(r, { keep: true }) },
-      h('span', { class: 'rank num' }, String(r.rank)), E.teamBadge(r), h('span', { class: 'txt' }, h('b', null, r.name)), C.cols.map(([, get], i) => h('span', { class: `bx num ${i ? '' : 'main'}` }, get(r))));
-    return [own ? own.picker() : seg('Conférence', all.map((x, i) => [i, x.name]), half, (v) => { half = v; redraw(); }),
-      ...(own ? all.flatMap((x) => C.places(x.rows, all.length > 1 && x.name)) : C.places(all[half].rows)).filter(([, rows]) => rows.length).map(([title, rows], i) => h('div', { class: `list boxscore table ${own ? 'slim' : ''}`, 'data-k': `t-${i}-${title}` },
-        h('div', { class: 'bx-head', 'aria-hidden': 'true' }, h('span', null, title), C.cols.map(([t]) => h('span', null, i ? '' : t))), rows.map(row))),
-      h('p', { class: 'note' }, C.tableNote)].filter(Boolean);
+    return [seg('Conférence', all.map((x, i) => [i, x.name]), half, (v) => { half = v; redraw(); }), ...tableParts(C.places(all[half].rows))];
   }, { tall: true, kind: 'table' });
+}
+
+/* ---------- Un championnat de football : ses matchs, son classement, ses buteurs ---------- */
+let part = 'matchs', longer = false;
+function openLeague(lg, first = 'matchs', { keep = false, back = null } = {}) {
+  own.setChamp(lg);
+  part = back?.part || first;
+  longer = back?.longer || false;
+  const open = E.opener((top) => openLeague(own.champ(), 'matchs', { back: { part, longer, top } }));
+  openSheet(own.cupName(lg), () => {
+    const now = own.champ(), tabs = [['matchs', 'Matchs'], ...(own.ranked(now) ? [['table', 'Classement']] : []), ['buts', 'Buteurs']], on = tabs.some(([k]) => k === part) ? part : 'matchs';
+    $('sheet-title').textContent = own.cupName(now);
+    return [own.picker(), seg('Voir', tabs, on, (v) => { part = v; redraw(); }), ...(on === 'table' ? leagueTable() : on === 'buts' ? leagueGoals(now, open) : leagueDays(now))];
+  }, { tall: true, kind: 'table', keep });
+  const rail = $('sheet-body').querySelector('[data-rail="champs"]'), chip = rail.querySelector('[aria-pressed="true"]');
+  rail.scrollLeft = chip.offsetLeft - rail.offsetLeft - (rail.clientWidth - chip.offsetWidth) / 2; // la ligue ouverte, au milieu de la rangée
+  if (back) $('sheet-body').scrollTop = back.top;
+}
+function leagueTable() {
+  const box = table(), all = box.value;
+  if (!all) return [noTable(box)];
+  const fresh = all.every((x) => x.rows.every((r) => !r.n));
+  return [fresh && h('p', { class: 'note' }, 'La nouvelle saison n\'a pas encore commencé.'), ...tableParts(all.flatMap((x) => C.places(x.rows, all.length > 1 && x.name)))].filter(Boolean);
+}
+function leagueGoals(lg, open) {
+  const { value, error } = own.scorers(lg);
+  if (!value) return [error ? h('p', { class: 'empty' }, 'Les buteurs n\'ont pas pu être chargés, nouvel essai dans un instant.') : skeletonList(8)];
+  const list = (title, k, one, many) => value[k].length > 0 && h('section', { 'data-k': `top-${k}` }, h('h3', null, title), h('div', { class: 'list' }, value[k].map((p) => personRow({ ...p, s: key }, bits([p.team, `${p.games} match${p.games > 1 ? 's' : ''}`]), () => open(p, k, 1, 'over'), h('span', { class: 'val num', 'aria-label': `${p.value} ${p.value > 1 ? many : one}` }, String(p.value))))));
+  const parts = [list('Meilleurs buteurs', 'g', 'but', 'buts'), list('Meilleurs passeurs', 'a', 'passe décisive', 'passes décisives')].filter(Boolean);
+  return parts.length ? parts : [h('p', { class: 'empty' }, 'Pas encore de buteurs pour cette compétition.')];
+}
+// Les matchs, jour par jour : ceux qui viennent, puis les derniers résultats.
+function leagueDays(lg) {
+  const { ready, error, next, past } = own.leagueGames(lg);
+  if (!ready) return [error ? h('p', { class: 'empty' }, 'Les matchs n\'ont pas pu être chargés, nouvel essai dans un instant.') : skeletonList(6)];
+  const byDay = (list, most) => { // des journées entières, jusqu'à « most » matchs environ
+    const days = new Map();
+    for (const g of list) { const name = dayWord(g.date).replace('Ce soir', 'Aujourd\'hui'); if (!days.has(name) && total(days) >= most) break; days.set(name, [...(days.get(name) || []), g]); }
+    return [...days].map(([name, some]) => h('div', { class: 'cup', 'data-k': `d-${name}` }, h('h3', null, name), h('div', { class: 'minis' }, some.sort((a, b) => a.date - b.date).map((g) => E.gameCard(g, true, true)))));
+  };
+  const total = (days) => [...days.values()].reduce((a, l) => a + l.length, 0), soon = byDay(next, longer ? 60 : 9);
+  return [
+    next.length > 0 ? h('section', { 'data-k': 'next' }, h('h2', null, 'Prochains matchs'), soon, !longer && next.length > 9 && h('button', { type: 'button', class: 'more', 'data-k': 'longer', onclick: () => { longer = true; redraw(); } }, 'Voir la suite')) : h('p', { class: 'card empty none' }, 'Pas de match annoncé pour l\'instant.'),
+    past.length > 0 && h('section', { 'data-k': 'past' }, h('h2', null, 'Derniers résultats'), byDay(past, 8)),
+  ].filter(Boolean);
+}
+// L'accueil : les championnats d'abord, même quand ils sont en pause, avec la date de leur prochaine journée.
+function cups() {
+  const one = (lg, i) => { const s = own.stateOf(lg, i < 5), land = own.landOf(lg); return h('button', { type: 'button', class: 'head league', 'data-k': `lg-${lg}`, 'aria-label': [own.cupName(lg), land, s?.text].filter(Boolean).join(', '), onclick: () => openLeague(lg) },
+    h('span', { class: 'round-crest' }, own.mark(lg)), h('span', null, own.cupName(lg), h('small', { class: s?.on ? 'onair' : null }, s?.text || land || 'Coupe d\'Europe'))); };
+  return h('section', { 'data-k': 'cups' }, h('div', { class: 'line head-line' }, h('h2', null, 'Championnats'), h('button', { type: 'button', class: 'link', 'data-k': 'all-cups', onclick: openCups }, 'Tout voir')),
+    h('div', { class: 'scrollx heads', 'data-rail': 'leagues' }, own.rail.map(one)));
+}
+// Toutes les compétitions, celles qui jouent aujourd'hui en premier.
+function openCups() {
+  openSheet('Toutes les compétitions', () => {
+    const today = [...new Set((E.day().value || []).filter((g) => g.state !== 'pre' || !g.note).map((g) => g.lg))];
+    const row = (lg) => { const s = own.stateOf(lg); return h('button', { type: 'button', class: 'item', 'data-k': `all-${lg}`, onclick: () => openLeague(lg, 'matchs', { keep: true }) }, own.mark(lg), h('span', { class: 'txt' }, h('b', null, own.cupName(lg)), own.landOf(lg) && h('small', null, own.landOf(lg))), s && h('span', { class: `tag calm ${s.on ? 'onair' : ''}` }, s.text), chevron()); };
+    const block = (title, list, i) => list.length > 0 && h('section', { 'data-k': `cg-${i}` }, h('h3', null, title), h('div', { class: 'list' }, list.map(row)));
+    return [block('Jouent aujourd\'hui', own.order(today), 'now'), ...own.groups.map(([title, list], i) => block(title, list, i))].filter(Boolean);
+  }, { tall: true, kind: 'cups' });
 }
 
 /* ---------- Fiche d'une équipe ---------- */
@@ -125,11 +188,13 @@ function strip() {
 // « lakers », « los angeles », « LAL », et les villes à la française (« philadelphie »).
 async function squads(name) {
   const q = plain(name), near = q.length > 6 ? q.slice(0, -1) : q;
-  return (await book()).filter((t) => { const full = plain(t.full); return t.abbr.toLowerCase() === q || full.startsWith(near) || full.split(' ').some((w, i, all) => all.slice(i).join(' ').startsWith(near)); })
+  const found = (await (own?.everyone || book)()).filter((t) => { const full = plain(t.full); return t.abbr.toLowerCase() === q || full.startsWith(near) || full.split(' ').some((w, i, all) => all.slice(i).join(' ').startsWith(near)); })
     .map((t) => { const r = rowOf(t.id); return { badge: () => E.teamBadge(t), title: t.full, sub: r ? `Équipe · ${C.record(r)}, ${place(r)}` : 'Équipe', run: () => { closeDialogs(); openTeam(t); } }; });
+  if (!own) return found;
+  return [...own.findCups(name).map(({ lg, name: title, sub }) => ({ badge: () => own.mark(lg), title, sub, run: () => { closeDialogs(); openLeague(lg); } })), ...found];
 }
 // Équipe d'un joueur, par son numéro.
 async function openId(id) { const t = (await book()).find((x) => x.id === id); if (t) openTeam(t); }
 
-return { strip, squads, openTeam, openId, rowOf, place, card };
+return { strip, cups, squads, openTeam, openId, rowOf, place, card };
 }

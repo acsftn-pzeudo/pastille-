@@ -520,7 +520,8 @@ function live(key, ttl, load) {
     const old = JSON.stringify([box.value, Boolean(box.error)]);
     load().then((v) => { box.value = v; box.error = null; }, (e) => { box.error = e; }).then(() => {
       box.busy = false;
-      box.at = box.error ? Date.now() - ttl + Math.min(ttl, 2e4) : Date.now(); // après un échec, on réessaie plus tôt
+      box.miss = box.error ? (box.miss || 0) + 1 : 0;
+      box.at = box.error ? Date.now() - ttl + Math.min(ttl, 2e4 * 2 ** Math.min(box.miss - 1, 4)) : Date.now(); // après un échec, on réessaie plus tôt, mais de moins en moins souvent : insister ferait durer un refus
       if (JSON.stringify([box.value, Boolean(box.error)]) !== old) redraw();
     });
   }
@@ -631,8 +632,9 @@ function setSky() {
 
 /* ---------- Nouveautés ----------
    Une carte sur l'accueil après une mise à jour, qui disparaît une fois ouverte. NEWS_AT : à augmenter quand la liste change. */
-const NEWS_AT = 4, FRESH = 4; // FRESH : combien d'entrées, en tête de liste, sont vraiment récentes
+const NEWS_AT = 5, FRESH = 5; // FRESH : combien d'entrées, en tête de liste, sont vraiment récentes
 const NEWS = [
+  ['foot', 'Tous les championnats', 'En haut de l\'onglet Foot : Ligue 1, Premier League, Liga, Bundesliga, Serie A et plus de 70 autres compétitions. Chacune a ses prochains matchs, ses résultats, son classement et ses buteurs, même pendant une pause.'],
   ['foot', 'Le football arrive', 'Ligue 1, Premier League, Liga, Serie A, Bundesliga, coupes d\'Europe, équipes nationales et plus : les matchs du jour, le direct et les classements.'],
   ['foot', 'Analyse d\'un match de foot', 'Victoire, nul, double chance, handicap, nombre de buts, les deux équipes marquent, score exact et corners. Avec la composition probable, puis l\'officielle une heure avant.'],
   ['foot', 'Joueurs de foot', 'Buts, passes décisives, tirs, tirs cadrés, fautes, tacles, cartons : match par match en pastilles. Essaie « Mbappé 2 tirs cadrés » dans la recherche.'],

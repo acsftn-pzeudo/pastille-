@@ -267,17 +267,17 @@ let shownDay = 0; // jour affiché à l'accueil, 0 = aujourd'hui
 const whenWord = (g) => (g.date < Date.now() ? 'Imminent' : dayWord(g.date)); // l'heure est passée, le match va commencer
 const brief = (note) => note.replace(/^(\de) tiers /, '$1 ').replace(/prolongation/i, (x) => `${x[0]}rol.`); // « 3e 11:27 » : la place manque entre deux logos
 // mini : deux par ligne, pour les journées chargées.
-function gameCard(g, mini = false) {
+function gameCard(g, mini = false, titled = shownDay) { // titled : le jour est déjà écrit au-dessus
   const [one, two] = ORDER.map((w) => g[w]), side = (t) => h('span', { class: 'g-side' }, teamBadge(t, true), h('b', null, mini ? t.abbr : t.name), !mini && h('small', null, t.record));
   const pts = (t) => h('span', { 'data-roll': '' }, String(t.score));
-  const night = g.date.getHours() < 8, when = !shownDay ? whenWord(g) : !night ? '' : mini ? 'nuit' : 'Dans la nuit'; // un autre jour : il est déjà dans le titre
+  const night = g.date.getHours() < 8, when = !titled ? whenWord(g) : !night ? '' : mini ? 'nuit' : 'Dans la nuit';
   // Le favori des bookmakers prend la place du jour quand il n'apprend rien (« Cette nuit » sur tous les matchs).
   const best = !g.win ? null : DRAW ? { t: g.win >= g.loss ? g.home : g.away, p: Math.max(g.win, g.loss) } : { t: g.win >= 0.5 ? g.home : g.away, p: Math.max(g.win, 1 - g.win) };
-  const top = best && (shownDay || ['Aujourd\'hui', 'Ce soir', 'Cette nuit'].includes(when)) ? best.t : null, odds = top && percent(best.p);
+  const top = best && (titled || ['Aujourd\'hui', 'Ce soir', 'Cette nuit'].includes(when)) ? best.t : null, odds = top && percent(best.p);
   const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), top ? h('small', { class: 'num' }, `${top.abbr} ${odds}`) : when && h('small', null, when)]
     : [g.state !== 'pre' && h('b', { class: 'num' }, pts(one), ' - ', pts(two)), h('small', { class: g.state === 'in' ? 'onair' : null }, mini ? brief(g.note) : g.note)];
   return h('button', { type: 'button', class: mini ? 'game mini' : 'game', style: `--a:${deep(one.color)};--b:${deep(two.color)}`, 'data-k': `game-${g.id}`,
-    'aria-label': `${DRAW ? `${one.name} contre ${two.name}` : `${g.away.name} chez ${g.home.name}`}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}${top ? `, ${top.name} à ${odds}` : ''}` : `${one.score} à ${two.score}, ${g.note}`}`, onclick: () => openGame(g) },
+    'aria-label': `${DRAW ? `${one.name} contre ${two.name}` : `${g.away.name} chez ${g.home.name}`}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}${top ? `, ${top.name} à ${odds}` : ''}` : `${one.score} à ${two.score}, ${g.note}`}`, onclick: () => openGame(g, null, true) }, // depuis la page d'un championnat, « Retour » y ramène
   side(one), h('span', { class: 'g-mid' }, middle), side(two), !mini && h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
 }
 
@@ -1044,7 +1044,7 @@ let topStat = null;
 function home() {
   topStat ||= Object.keys(C.tops)[0];
   const box = tops(topStat);
-  const out = [PARIS.now(key), gamesSection(), daySection(), ...(C.moves ? [moveSection()] : []), serieSection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
+  const out = [PARIS.now(key), C.own && T.cups(), gamesSection(), daySection(), ...(C.moves ? [moveSection()] : []), serieSection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
   if (!box.error || box.value) {
     out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(C.tops).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, C.stats[k].chip))),
@@ -1080,7 +1080,7 @@ const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', 
 
 const C = setup({ V3, CURRENT, REG, total, several, the, big, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book,
   API, ZONE, nth, implied, quote, clockNote, dayCode, codeOf, findGame, day, schedule, loadResults, usDay, choice, pick, lead, winLeg, sixtyRow, spanSeg, matchName, teamBadge, formRow, tiredOne, ORDER });
-const T = teamPages({ key, label: base.label, title: base.title || base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, day, soon, teamBadge, opener, openGame, people });
+const T = teamPages({ key, label: base.label, title: base.title || base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, day, soon, teamBadge, opener, openGame, people, gameCard });
 
 SPORTS[key] = {
   label: base.label,
