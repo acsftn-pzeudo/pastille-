@@ -542,6 +542,7 @@ const NEWS_AT = 1;
 const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
+  ['paris', 'Partager un pari', 'Depuis ton ticket ou un pari enregistré : le lien rouvre le même ticket.'],
   ['nba', 'En hausse ce soir', 'Les joueurs attendus loin de leur moyenne, et pourquoi.'],
   ['nba', 'Lignes des bookmakers', 'Elles rendent les prévisions NBA plus justes. Tu les vois sur la fiche du joueur.'],
   ['nba', 'Double-double', 'La chance du soir sur la fiche du joueur, et une liste dans les meilleurs paris.'],
@@ -829,11 +830,11 @@ function animateResult() {
   setTimeout(() => write(1), time + 80); // chiffre juste même si l'animation est coupée
 }
 
-async function share(hits, total, rate) {
-  const text = `${S.player.name}, ${betName()} : ${hits}/${total} (${rate} %), ${[periodName(), ...filterNames()].join(', ')}`;
+const share = (hits, total, rate) => sendOut(`${S.player.name}, ${betName()} : ${hits}/${total} (${rate} %), ${[periodName(), ...filterNames()].join(', ')}`, location.href);
+async function sendOut(text, url) {
   try {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'CoteCote', text, url: location.href });
-    else { await navigator.clipboard.writeText(`${text}\n${location.href}`); toast('Copié, colle-le où tu veux'); }
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'CoteCote', text, url });
+    else { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Copié, colle-le où tu veux'); }
   } catch (e) { if (e.name !== 'AbortError') toast('Le partage n\'a pas marché'); }
 }
 
@@ -1276,6 +1277,7 @@ function fromHash() {
     const { again } = S; // on venait de la fiche d'un match : on la rouvre
     S.again = null;
     again?.();
+    if (q.has('pari')) PARIS.receive(q.get('pari')); // lien envoyé par quelqu'un
     return;
   }
   setSport(asked);

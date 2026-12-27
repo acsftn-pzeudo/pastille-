@@ -37,6 +37,24 @@ const PARIS = (() => {
     if (before.length) toast('Ancien ticket remplacé', 'Annuler', () => { closeDialogs(); setLegs(before); });
   }
 
+  /* Partager : le lien contient les paris eux-mêmes (ni mise, ni cote, ni rien d'autre), et rouvre le même ticket. */
+  const SENT = ['t', 's', 'id', 'who', 'name', 'color', 'gid', 'date', 'match', 'k', 'n', 'dir', 'p', 'side', 'parts'];
+  function send(list, p) {
+    const data = JSON.stringify(list.map((l) => SENT.map((f) => (f === 'p' && l.p != null ? Math.round(1e3 * l.p) / 1e3 : l[f] ?? null))));
+    const code = btoa(String.fromCharCode(...new TextEncoder().encode(data))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+    const text = [list.length > 1 ? `Mon combiné, ${list.length} paris` : 'Mon pari', ...list.map((l) => `• ${l.name}, ${legText(l)} (${l.match})`), p != null && `Chance : ${percent(p)}, cote juste ${cote(p)}`].filter(Boolean).join('\n');
+    sendOut(text, `${location.origin}${location.pathname}#s=${list[0].s}&pari=${code}`);
+  }
+  const shareLink = (list, p) => list.length > 0 && list.every((l) => l.gid) && h('button', { type: 'button', class: 'link', 'data-k': 'send', onclick: () => send(list, p) }, 'Partager');
+  function receive(code) {
+    let list = [];
+    try {
+      const bytes = Uint8Array.from(atob(code.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+      list = JSON.parse(new TextDecoder().decode(bytes)).slice(0, 12).map((row) => cleanLeg(Object.fromEntries(SENT.map((f, i) => [f, row[i]])))).filter((l) => l && l.t !== 'm').map(({ res, ...l }) => l);
+    } catch { /* lien coupé en route */ }
+    if (list.length) fill(list); else toast('Ce lien de pari est incomplet');
+  }
+
   // Chance que tout passe. Entre joueurs différents on multiplie (vérifié sur la saison) ;
   // pour un même joueur, on regarde aussi les matchs où les deux seraient passés ensemble.
   // Chance que des paris liés passent tous : loi normale à plusieurs dimensions, calculée en 300 tirages réguliers (toujours les mêmes, le chiffre ne tremble pas).
@@ -180,7 +198,7 @@ const PARIS = (() => {
         box, oops && oopsLine(),
         h('button', { type: 'button', class: 'primary', 'data-k': 'save', onclick: save }, 'Enregistrer dans Mes paris')),
       h('p', { class: 'note' }, 'Le site ne place pas le pari chez un bookmaker, il le garde pour suivre ton résultat.'),
-      h('button', { type: 'button', class: 'link', 'data-k': 'empty', onclick: () => { closeDialogs(); setLegs([]); } }, 'Vider le ticket')].filter(Boolean);
+      h('div', { class: 'two' }, h('button', { type: 'button', class: 'link', 'data-k': 'empty', onclick: () => { closeDialogs(); setLegs([]); } }, 'Vider le ticket'), shareLink(now, c))].filter(Boolean);
   }
   function openTicket() { oops = ''; openSheet(legs().length > 1 ? 'Mon combiné' : 'Mon ticket', ticketView, { kind: 'ticket', keep: true }); }
 
@@ -359,7 +377,8 @@ const PARIS = (() => {
           status(b) === 'fix' && h('p', { class: 'note' }, 'Un joueur du combiné n\'a pas joué. Ton bookmaker a baissé la cote : recopie la nouvelle ici.'),
           h('div', { class: 'stack tight' }, h('h3', null, 'Résultat'), seg('Résultat', [['', auto], ['won', 'Gagné'], ['lost', 'Perdu'], ['void', 'Remboursé']], b.force || '', (v) => edit(id, { force: v || null }), 'small')),
           auto === 'Auto' && h('p', { class: 'note' }, 'En Auto, le site valide tout seul à la fin du match.')),
-        h('button', { type: 'button', class: 'link bad', onclick: () => removeBet(id) }, 'Supprimer ce pari')];
+        shareLink(b.legs, b.p),
+        h('button', { type: 'button', class: 'link bad', onclick: () => removeBet(id) }, 'Supprimer ce pari')].filter(Boolean);
     }, { kind: 'bet', keep: true });
   }
 
@@ -421,6 +440,10 @@ const PARIS = (() => {
       played.length < 40 && h('p', { class: 'note' }, 'Avec peu de paris, la chance pèse encore beaucoup dans ces chiffres.'));
   }
   function summary(all) {
+    if (!all.some((b) => DONE.includes(status(b)))) { // rien de terminé : ce qui est en jeu parle plus qu'un bilan vide
+      const stake = all.reduce((a, b) => a + b.stake, 0), back = all.reduce((a, b) => a + b.stake * b.odds, 0), many = all.length > 1;
+      return h('section', { class: 'card' }, h('dl', { class: 'chances' }, h('div', null, h('dt', null, `En jeu, ${all.length} pari${many ? 's' : ''}`), h('dd', { class: 'num' }, euro(stake))), h('div', null, h('dt', null, many ? 'Si tout passe' : 'Si ça passe'), h('dd', { class: 'num' }, euro(back)))));
+    }
     const played = playedOf(all), won = played.filter((b) => status(b) === 'won').length;
     const stake = played.reduce((a, b) => a + b.stake, 0), net = played.reduce((a, b) => a + gain(b), 0), known = played.filter((b) => b.p != null);
     const fact = (k, v) => h('div', null, h('dt', null, k), h('dd', { class: 'num' }, v));
@@ -455,21 +478,22 @@ const PARIS = (() => {
   }
 
   /* ---------- Sauvegarde ---------- */
-  // On ne garde d'un fichier que ce qu'on sait relire.
+  // On ne garde d'un fichier ou d'un lien que ce qu'on sait relire.
+  function cleanLeg(l) {
+    if (!l || typeof l.name !== 'string') return null;
+    const res = l.res ? { v: Number.isFinite(l.res.v) ? l.res.v : null, ok: typeof l.res.ok === 'boolean' ? l.res.ok : null, note: '' } : undefined;
+    if (l.t === 'm') return { t: 'm', name: l.name.slice(0, 120), res };
+    if (!/^((atp|wta)-\d{8}-)?\d+$/.test(l.gid) || !Number.isFinite(l.date) || !Number.isFinite(l.n) || !['over', 'under'].includes(l.dir)) return null;
+    const from = SPORTS[l.s]?.peek ? l.s : 'nba';
+    const common = { t: l.t, s: from, name: l.name.slice(0, 120), color: /^[0-9a-f]{3,6}$/i.test(l.color) ? l.color : '8e8e93', gid: l.gid, date: l.date, match: String(l.match || '').slice(0, 80), n: l.n, dir: l.dir, p: Number.isFinite(l.p) ? l.p : null, res };
+    if (l.t === 'p') return /^((atp|wta):[a-z0-9-]+|\d+)$/.test(l.id) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }), ...(Array.isArray(l.parts) && l.parts.length === 3 && l.parts.every((x) => x >= 0 && x <= 1) && { parts: l.parts }) } : null;
+    if (l.t === 'w') return ['home', 'away'].includes(l.who) && Number.isInteger(l.n) ? { ...common, who: l.who } : null;
+    return l.t === 'g' && ['both', 'home', 'away'].includes(l.who) ? { ...common, who: l.who } : null;
+  }
   function cleanBet(b) {
     const ok = b && typeof b === 'object' && /^\d+$/.test(b.id) && b.at > 0 && b.odds > 1 && b.stake > 0 && Array.isArray(b.legs) && b.legs.length && b.legs.length <= 30;
     if (!ok) return null;
-    const list = b.legs.map((l) => {
-      if (!l || typeof l.name !== 'string') return null;
-      const res = l.res ? { v: Number.isFinite(l.res.v) ? l.res.v : null, ok: typeof l.res.ok === 'boolean' ? l.res.ok : null, note: '' } : undefined;
-      if (l.t === 'm') return { t: 'm', name: l.name.slice(0, 120), res };
-      if (!/^((atp|wta)-\d{8}-)?\d+$/.test(l.gid) || !Number.isFinite(l.date) || !Number.isFinite(l.n) || !['over', 'under'].includes(l.dir)) return null;
-      const from = SPORTS[l.s]?.peek ? l.s : 'nba';
-      const common = { t: l.t, s: from, name: l.name.slice(0, 120), color: String(l.color), gid: l.gid, date: l.date, match: String(l.match || ''), n: l.n, dir: l.dir, p: Number.isFinite(l.p) ? l.p : null, res };
-      if (l.t === 'p') return /^((atp|wta):[a-z0-9-]+|\d+)$/.test(l.id) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }), ...(Array.isArray(l.parts) && l.parts.length === 3 && l.parts.every((x) => x >= 0 && x <= 1) && { parts: l.parts }) } : null;
-      if (l.t === 'w') return ['home', 'away'].includes(l.who) && Number.isInteger(l.n) ? { ...common, who: l.who } : null;
-      return l.t === 'g' && ['both', 'home', 'away'].includes(l.who) ? { ...common, who: l.who } : null;
-    });
+    const list = b.legs.map(cleanLeg);
     return list.includes(null) ? null : { id: b.id, at: b.at, odds: b.odds, stake: b.stake, p: Number.isFinite(b.p) ? b.p : null, force: DONE.includes(b.force) ? b.force : null, fixed: Boolean(b.fixed), legs: list };
   }
   function openBackup() {
@@ -520,5 +544,5 @@ const PARIS = (() => {
     return x.live ? h('span', { class: 'f-live' }, mark(x.ok === true ? 'true' : x.ok === false ? 'false' : '', fixed(leg) ? (x.ok ? '✓' : '…') : String(x.v ?? '–')), run(leg, x)) : null;
   };
 
-  return { has, toggle, edge, fill, row, chance: together, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
+  return { has, toggle, edge, fill, receive, row, chance: together, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
 })();
