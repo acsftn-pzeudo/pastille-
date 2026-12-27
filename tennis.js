@@ -433,6 +433,12 @@ SPORTS.tennis = {
       .map((p) => ({ id: p.id, name: p.name, color: tourColor(p.tour), team: [p.tour.toUpperCase(), p.country, p.last < now - 1 && `jusqu'en ${p.last}`].filter(Boolean).join(' · ') }));
   },
   games: async (id, y) => (await history(id)).filter((g) => g.season === y),
+  // Sous les graphiques d'un joueur : le comparer à un autre.
+  extra: (p) => h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', 'data-k': 'to-duel', async onclick() {
+    const { numbers } = await loadPeople(), tour = p.id.slice(0, 3), number = numbers.get(p.id) || `x-${p.id}`;
+    if (!numbers.has(`${tour}|${number}`)) numbers.set(`${tour}|${number}`, p.id);
+    COURT.openDuel(tour, [number, p.name]);
+  } }, h('span', { class: 'glyph' }, icon('tennis')), h('span', { class: 'txt' }, h('b', null, 'Comparer avec un autre joueur'), h('small', null, 'Qui gagnerait, sur quelle surface')), chevron())),
 
   async open(id) {
     const all = await loadPeople(), p = all.get(id);

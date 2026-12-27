@@ -99,7 +99,8 @@ function peek(gid) {
 const inBet = {
   peek,
   watch: (gid) => { facts(gid.slice(0, 3)); return { busy: boxes(gid).map(({ tour, x }) => CIRCUIT.at(tour, x)).some((b) => b.busy) }; },
-  started: (gid) => { const hit = find(gid); return Boolean(hit && (hit.m.st !== 'pre' || late(hit.m))); },
+  started: (gid) => { if (/-duel/.test(gid)) return true; const hit = find(gid); // un duel imaginaire ne se parie pas
+    return Boolean(hit && (hit.m.st !== 'pre' || late(hit.m))); },
   shared: (k) => SHARED.has(k),
   blind: (k) => !['win', 's1', 'gw', 'tg', 'sw', 'st', 'tb'].includes(k), // ESPN ne donne que le score
   chanceNow: (l, r) => (r?.state === 'in' ? oneOf(forecast(r.e, r.m, true), l.k, r.ids.indexOf(l.id), l.n, l.dir) : null),
@@ -228,24 +229,59 @@ async function go(tour, number, name, bet = { stat: 'win', n: 1, dir: 'over' }) 
 const YEAR = 365 * 864e5;
 const wins = (list) => `${list.filter((g) => g.win).length}/${list.length}`;
 const rate = (list) => (list.length ? list.filter((g) => g.win).length / list.length : null);
+// Les matchs passés des deux joueurs, avant ce jour.
+async function pastOf(tour, players, at) {
+  const people = await Promise.all(players.map(([number, name]) => SPORTS.tennis.person(tour, number, name)));
+  return Promise.all(people.map(async (p) => ({ id: p?.id || null, games: p ? (await SPORTS.tennis.history(p.id)).filter((g) => g.date < at - 432e5) : [] })));
+}
+const winBar = (p, odds, text) => odds != null && h('div', { class: 'bd-win', role: 'img', 'aria-label': `Chance de gagner : ${p[0][1]} ${percent(odds)}, ${p[1][1]} ${percent(1 - odds)}` },
+  h('b', { class: 'num' }, percent(odds)), h('span', { class: 'bd-bar' }, h('i', { style: `width:${100 * odds}%` })), h('b', { class: 'num' }, percent(1 - odds)), h('small', null, text));
+const fiche = (e, m, box) => (box.value ? cards(e, m, box.value) : box.error ? [h('p', { class: 'empty' }, 'Les statistiques n\'ont pas pu être chargées, réessaie dans un instant.')] : [180, 240].map((px) => h('div', { class: 'ghost', style: `height:${px}px` })));
 function open(e, m0) {
-  const { tour } = e, facts = live(`tennis-match-${m0.i}`, 9e5, async () => {
-    const people = await Promise.all(m0.p.map(([number, name]) => SPORTS.tennis.person(tour, number, name)));
-    return Promise.all(people.map(async (p) => ({ id: p?.id || null, games: p ? (await SPORTS.tennis.history(p.id)).filter((g) => g.date < m0.at - 432e5) : [] })));
-  });
+  const { tour } = e, facts = live(`tennis-match-${m0.i}`, 9e5, () => pastOf(tour, m0.p, m0.at));
   const now = () => { for (const off of [view.off, 0]) { const m = CIRCUIT.day(tour, off).value?.flatMap((x) => x.m).find((x) => x.i === m0.i); if (m) return m; } return m0; };
   openSheet(`${tail(m0.p[0][1])} - ${tail(m0.p[1][1])}`, () => {
     const m = now(), odds = m.st === 'post' || m.how ? null : forecast(e, m, m.st === 'in')?.chance('win', 0, 1), box = stock.get(`tennis-match-${m0.i}`) || facts;
     const side = (i) => h('button', { type: 'button', class: 'bd-team', onclick: () => go(tour, m.p[i][0], m.p[i][1]) }, avatar(face(m.p[i], tour)), h('b', null, tail(m.p[i][1])), h('small', { class: 'num' }, m.p[i][2] ? `tête de série ${m.p[i][2]}` : '\u00a0'));
-    const board = h('header', { class: 'board tennis', style: `--a:${deep(color(tour))};--b:${deep({ H: '2566ad', C: 'b4501f', G: '3b7a2c' }[e.surface])}` },
+    const board = h('header', { class: 'board tennis', style: `--a:${deep(color(tour))};--b:${deep(TINT[e.surface])}` },
       h('p', { class: `bd-state ${m.st === 'in' ? 'onair' : ''}` }, m.st === 'pre' && m.sure && !late(m) ? `${dayWord(new Date(m.at))} ${hour(new Date(m.at))}` : state(m)),
       h('div', { class: 'bd-main' }, side(0), h('div', { class: 'bd-mid' }, m.s.length ? h('div', { class: 'bd-sets num' }, h('span', null, sets(m, 0)), h('span', null, sets(m, 1))) : h('b', { class: 'bd-num' }, 'vs')), side(1)),
-      odds != null && h('div', { class: 'bd-win', role: 'img', 'aria-label': `Chance de gagner : ${m.p[0][1]} ${percent(odds)}, ${m.p[1][1]} ${percent(1 - odds)}` },
-        h('b', { class: 'num' }, percent(odds)), h('span', { class: 'bd-bar' }, h('i', { style: `width:${100 * odds}%` })), h('b', { class: 'num' }, percent(1 - odds)), h('small', null, m.st === 'in' ? 'Chance de gagner en direct, estimée' : 'Chance de gagner, estimée')),
+      winBar(m.p, odds, m.st === 'in' ? 'Chance de gagner en direct, estimée' : 'Chance de gagner, estimée'),
       h('p', { class: 'bd-line' }, [e.name, LONG[m.r], SURFACE[e.surface]].filter(Boolean).join(', ')));
-    return [board, PARIS.on(gidOf(e, m0)), ...(box.value ? cards(e, m, box.value) : box.error ? [h('p', { class: 'empty' }, 'Les statistiques n\'ont pas pu être chargées, réessaie dans un instant.')] : [180, 240].map((px) => h('div', { class: 'ghost', style: `height:${px}px` })))];
+    return [board, PARIS.on(gidOf(e, m0)), ...fiche(e, m, box)];
   }, { tall: true, kind: 'game' });
 }
+/* ---------- Duel imaginaire : deux joueurs, une surface ---------- */
+const TINT = { H: '2566ad', C: 'b4501f', G: '3b7a2c' };
+const duel = { tour: 'atp', p: [], surface: 'H', five: false, at: 0 };
+// first : [numéro ESPN, nom] du joueur dont on vient. L'autre place revient au mieux classé.
+async function openDuel(tour = view.tour, first = null) {
+  facts(tour);
+  const top = await CIRCUIT.ranks(tour).then((r) => r.rows.map((x) => [x.e, x.name]), () => []);
+  if (first || duel.tour !== tour || duel.p.length < 2) Object.assign(duel, { tour, five: false, p: first ? [first, top.find((x) => x[0] !== first[0])] : top.slice(0, 2) });
+  duel.at = Date.now();
+  if (!duel.p[0] || !duel.p[1]) { toast('Le classement n\'a pas pu être chargé, réessaie dans un instant'); return; }
+  const choose = (i) => () => openFinder({ sport: 'tennis', title: 'Choisis un joueur', test: (p) => p.id.startsWith(`${tour}:`), list: top.slice(0, 30).map(([e, name], k) => ({ ...face([e, name], tour), number: e, team: `${k + 1}${k ? 'e' : tour === 'atp' ? 'er' : 're'} mondial${tour === 'atp' ? '' : 'e'}` })),
+    run(p) {
+      const { numbers } = facts(tour).value?.people || { numbers: new Map() }, number = p.number || numbers.get(p.id) || `x-${p.id}`;
+      if (!numbers.has(`${tour}|${number}`) && p.id) numbers.set(`${tour}|${number}`, p.id);
+      if (duel.p[1 - i][0] === number) duel.p.reverse(); else duel.p[i] = [number, p.name];
+      redraw();
+    } });
+  openSheet('Duel', () => {
+    const { p, surface, five } = duel, e = { id: 'duel', tour, name: '', surface, comp: five ? 'G' : 'I' }, m = { i: `duel${p[0][0]}x${p[1][0]}${surface}${five ? 5 : 3}`, p, at: duel.at, st: 'pre', how: null, sure: false, s: [], win: null, r: null };
+    const box = live(`tennis-match-duel-${tour}-${p[0][0]}-${p[1][0]}`, 9e5, () => pastOf(tour, p, duel.at)), odds = forecast(e, m)?.chance('win', 0, 1);
+    const side = (i) => h('button', { type: 'button', class: 'bd-team', 'data-k': `duel-${i}`, 'aria-label': `${p[i][1]}, changer de joueur`, onclick: choose(i) }, avatar(face(p[i], tour)), h('b', null, tail(p[i][1])), h('small', { class: 'swap' }, 'Changer'));
+    return [h('header', { class: 'board tennis', style: `--a:${deep(color(tour))};--b:${deep(TINT[surface])}` }, h('p', { class: 'bd-state' }, 'Duel imaginaire'),
+      h('div', { class: 'bd-main' }, side(0), h('div', { class: 'bd-mid' }, h('b', { class: 'bd-num' }, 'vs')), side(1)), winBar(p, odds, 'Chance de gagner, estimée')),
+    seg('Surface', [['H', 'Dur'], ['C', 'Terre'], ['G', 'Gazon']], surface, (v) => { duel.surface = v; redraw(); }),
+    tour === 'atp' && seg('Format', [[false, '2 sets gagnants'], [true, '3 sets gagnants']], five, (v) => { duel.five = v; redraw(); }),
+    ...fiche(e, m, box)].filter(Boolean);
+  }, { tall: true, kind: 'game' });
+}
+// L'entrée de la page d'accueil.
+const duelCard = () => h('section', { 'data-k': 'duel' }, h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => openDuel(view.tour) }, h('span', { class: 'glyph' }, icon('tennis')), h('span', { class: 'txt' }, h('b', null, 'Comparer deux joueurs'), h('small', null, 'Qui gagnerait, sur quelle surface')), chevron())));
+
 // Ce que le site attend du match, et les paris qui vont avec.
 function outlook(e, m, both) {
   if (m.st === 'post' || m.how === 'OFF') return [];
@@ -298,5 +334,5 @@ function cards(e, m, [a, b]) {
   ];
 }
 
-return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now(), day(), tips(), BILAN.card(`tennis-${view.tour}`, view.level, 'tennis'), ranks(fallback)], tour: () => view.tour, inBet, forget };
+return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now(), day(), tips(), duelCard(), BILAN.card(`tennis-${view.tour}`, view.level, 'tennis'), ranks(fallback)], tour: () => view.tour, inBet, forget, openDuel };
 })();

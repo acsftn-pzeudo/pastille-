@@ -660,6 +660,7 @@ function playerView() {
     body.push(h('div', { class: 'card empty' }, missing() ? 'Cette stat n\'a pas été relevée sur cette période.' : 'Aucun match avec ces réglages.',
       filtersOn() > 0 && h('button', { type: 'button', class: 'primary', onclick: resetFilters }, 'Enlever les filtres')));
   }
+  if (sport().extra && p.active) body.push(sport().extra(p));
   body.push(seg('Affichage', [['games', 'Matchs'], ['career', 'Carrière']], S.tab, (v) => { S.tab = v; if (v === 'career') loadCareer(); render(); }, 'plain'));
   if (S.tab === 'career') body.push(careerView());
   else if (list.length && !S.error) body.push(matchesView(list));
@@ -1122,8 +1123,13 @@ grab.addEventListener('pointermove', (e) => {
 const input = $('q'), results = $('results');
 let options = [], picked = -1, timer, abort;
 
-function openFinder() {
+// Choisir un joueur pour un autre écran (duel) : { sport, test, list, title, run }.
+let picking = null;
+const choose = (key, p, bet) => { if (!picking) { visit(key, p, bet); return; } const { run } = picking; finder.close(); run(p); };
+function openFinder(why) {
+  picking = why?.run ? why : null;
   input.value = '';
+  input.placeholder = picking?.title || 'Joueur, équipe ou pari';
   showRecents();
   finder.showModal();
   input.focus();
@@ -1155,11 +1161,12 @@ function listOptions(groups, note) {
   if (note) nodes.push(h('p', { class: 'empty', role: 'status' }, note));
   results.replaceChildren(...nodes);
 }
-const sportsFirst = () => [S.sport, ...Object.keys(SPORTS).filter((k) => k !== S.sport)];
+const sportsFirst = () => (picking ? [picking.sport] : [S.sport, ...Object.keys(SPORTS).filter((k) => k !== S.sport)]);
 const starCount = () => Object.values(SPORTS).filter((x) => x.stars()).length;
 let starsShown = 0;
 function showRecents() {
-  const groups = sportsFirst().map((key) => [`${TABS[key]}, vus récemment`, recentsOf(key).slice(0, 5).map((p) => ({ p, title: p.name, sub: p.team, run: () => visit(key, p) }))]);
+  const groups = sportsFirst().map((key) => [`${TABS[key]}, vus récemment`, recentsOf(key).filter((p) => !picking || picking.test(p)).slice(0, 5).map((p) => ({ p, title: p.name, sub: p.team, run: () => choose(key, p) }))]);
+  if (picking) { listOptions([...groups, ['Les mieux classés', picking.list.map((p) => ({ p, title: p.name, sub: p.team, run: () => choose(picking.sport, p) }))]], ''); return; }
   listOptions(groups, '');
   const ideas = sportsFirst().flatMap((key) => SPORTS[key].examples);
   results.prepend(h('h3', null, 'Tape un nom, ou directement un pari'), h('div', { class: 'scrollx' }, ideas.map((t) => h('button', { type: 'button', class: 'pill', onclick: () => { input.value = t; input.dispatchEvent(new Event('input')); input.focus(); } }, t))));
@@ -1175,7 +1182,7 @@ async function lookup(keys, parsed) {
   const paint = () => {
     if (signal.aborted) return;
     const groups = keys.filter((key) => found.has(key) || teams.has(key)).map((key) => [TABS[key], [...(teams.get(key) || []), ...(found.get(key) || []).slice(0, keys.length > 1 ? 5 : 10).map((p) => ({
-      p, title: p.name, sub: [p.team, parsed[key].bet && betName(parsed[key].bet, key)].filter(Boolean).join(' · '), run: () => visit(key, p, parsed[key].bet),
+      p, title: p.name, sub: [p.team, parsed[key].bet && betName(parsed[key].bet, key)].filter(Boolean).join(' · '), run: () => choose(key, p, parsed[key].bet),
     }))]]);
     let note = '';
     if (!groups.some(([, l]) => l.length)) {
@@ -1186,9 +1193,9 @@ async function lookup(keys, parsed) {
     listOptions(groups, note);
   };
   paint();
-  keys.forEach((key) => { if (!parsed[key].bet) SPORTS[key].squads?.(parsed[key].name).then((l) => { if (l.length) { teams.set(key, l.slice(0, 4)); paint(); } }, () => {}); });
+  keys.forEach((key) => { if (!parsed[key].bet && !picking) SPORTS[key].squads?.(parsed[key].name).then((l) => { if (l.length) { teams.set(key, l.slice(0, 4)); paint(); } }, () => {}); });
   await Promise.all(keys.map(async (key) => {
-    try { found.set(key, await SPORTS[key].search(parsed[key].name, signal)); } catch { failed.push(key); }
+    try { const list = await SPORTS[key].search(parsed[key].name, signal); found.set(key, picking ? list.filter(picking.test) : list); } catch { failed.push(key); }
     paint();
   }));
 }
@@ -1200,7 +1207,7 @@ input.addEventListener('input', () => {
   if (!raw.trim()) { showRecents(); return; }
   const parsed = Object.fromEntries(Object.keys(SPORTS).map((key) => [key, parseQuery(raw, key)]));
   const here = parsed[S.sport];
-  if (!here.name && here.bet && S.player?.name && Object.hasOwn(stats(), here.bet.stat)) {
+  if (!picking && !here.name && here.bet && S.player?.name && Object.hasOwn(stats(), here.bet.stat)) {
     listOptions([['', [{ title: betName(here.bet), sub: `Appliquer à ${S.player.name}`, run: () => { closeDialogs(); S.bet = here.bet; render(); } }]]]);
     return;
   }
