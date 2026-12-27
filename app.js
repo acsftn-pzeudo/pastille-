@@ -536,7 +536,7 @@ function redraw() {
 const swipe = (key, card, label, run) => h('div', { class: 'swipe', 'data-k': key }, card, h('button', { type: 'button', class: 'wipe', 'aria-label': label, onclick: run }, icon('trash')));
 // La feuille ouverte se met à jour, sauf pendant que tu écris dedans.
 function paintSheet() {
-  if (!sheetView || document.activeElement?.matches('#sheet-body input[type="text"]')) return;
+  if (!sheetView || !sheet.open || document.activeElement?.matches('#sheet-body input[type="text"]')) return;
   swap($('sheet-body'), sheetView());
 }
 
@@ -628,6 +628,7 @@ const NEWS_AT = 2;
 const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
   ['nba', 'Mi-temps, quart et tiers', 'Total, vainqueur et handicap se choisissent aussi sur la 1re mi-temps, le 1er quart-temps ou le 1er tiers-temps, avant et pendant le match.'],
+  ['tennis', 'Handicap en jeux', 'Fiche d\'un match de tennis : la chance à chaque handicap, et la victoire sans perdre un set. Ces deux stats ont aussi leurs pastilles chez chaque joueur.'],
   ['nhl', 'Hockey sur 60 minutes', 'Victoire, nul ou défaite à la fin du troisième tiers : le 1 N 2 des bookmakers français. Le nombre de buts se compte avec ou sans la prolongation, au choix, et les tirs au but se suivent un par un.'],
   ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
   ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],
@@ -1233,7 +1234,7 @@ $('sheet-body').addEventListener('scroll', (e) => { sheet.classList.toggle('scro
 
 /* Longue fiche : une barre qui reste en haut mène droit à chaque partie, et dit où on en est. */
 const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Qui passe sa ligne ?': 'Lignes', 'Duel de joueurs': 'Duel', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
-  'Profils qui devraient ressortir': 'Profils', 'Paris les plus probables': 'Paris', 'Paris proposés avant le match': 'Proposés', 'Le match attendu': 'Attendu', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
+  'Profils qui devraient ressortir': 'Profils', 'Paris les plus probables': 'Paris', 'Paris proposés avant le match': 'Proposés', 'Le match attendu': 'Attendu', 'Handicap en jeux': 'Handicap', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
 let spot = '', aim = ''; // la partie affichée, celle qu'on vient de toucher
 for (const how of ['pointerdown', 'wheel']) $('sheet-body').addEventListener(how, () => { aim = ''; }, { passive: true });
 function jumps(parts) {

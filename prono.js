@@ -65,18 +65,23 @@ function setLaw(a, b, i0 = 0, j0 = 0) {
 }
 const holds = (level, gap) => [Math.min(0.985, (level + gap) / 2), Math.max(0.05, (level - gap) / 2)];
 const isWon = (list) => list.reduce((s, [i, j, p]) => (i > j ? s + p : s), 0);
-function winFrom(p, need, now, x = 0, y = 0) { // now : chance de gagner le set en cours
+// La forme du jour pèse jusqu'au set décisif ; là, chacun revient à sa vraie force (à un set partout, le favori gagne 65 fois sur 100, pas 60).
+const sway = (need) => 2 * need - 2;
+function winFrom(day, calm, need, x = 0, y = 0) { // day, calm : chance de gagner un set avec la forme du jour, puis sans
   if (x === need) return 1;
-  return y === need ? 0 : now * winFrom(p, need, p, x + 1, y) + (1 - now) * winFrom(p, need, p, x, y + 1);
+  if (y === need) return 0;
+  const p = x + y < sway(need) ? day : calm;
+  return p * winFrom(day, calm, need, x + 1, y) + (1 - p) * winFrom(day, calm, need, x, y + 1);
 }
 // Écart de service qui redonne la chance de gagner annoncée, forme du jour comprise.
 const gaps = new Map();
 function gapFor(p, level, form, need) {
   const key = `${p.toFixed(3)}|${level.toFixed(2)}|${form}|${need}`;
   if (!gaps.has(key)) {
+    const calm = form ? isWon(setLaw(...holds(level, gapFor(p, level, 0, need)))) : null;
     let [low, high] = [-0.8, 0.8];
     for (let i = 0; i < 14; i += 1) {
-      const mid = (low + high) / 2, w = DAYS.reduce((s, [k, q]) => { const one = isWon(setLaw(...holds(level, mid + k * form))); return s + q * winFrom(one, need, one); }, 0);
+      const mid = (low + high) / 2, w = DAYS.reduce((s, [k, q]) => { const one = isWon(setLaw(...holds(level, mid + k * form))); return s + q * winFrom(one, calm ?? one, need); }, 0);
       if (w < p) low = mid; else high = mid;
     }
     gaps.set(key, (low + high) / 2);
@@ -87,22 +92,22 @@ const add = (map, k, p) => map.set(k, (map.get(k) || 0) + p);
 /* La loi du match, depuis le début ou depuis le score actuel (done : sets finis ; cur : set en cours).
    Les sets déjà joués disent si c'est un jour avec ou sans. Rend la chance de chaque pari. */
 function lawOf({ p, level, form, need }, done = [], cur = null) {
-  const gap = gapFor(p, level, form, need), out = { win: 0, s1: 0, tg: new Map(), a: new Map(), b: new Map(), sets: new Map(), tb: new Map(), need };
-  const days = DAYS.map(([k, q]) => { const [x, y] = holds(level, gap + k * form); return { x, y, q: done.reduce((s, [i, j]) => s * Math.max(1e-4, setLaw(x, y).find((o) => o[0] === i && o[1] === j)?.[2] || 0), q) }; });
+  const gap = gapFor(p, level, form, need), calm = holds(level, gapFor(p, level, 0, need)), still = setLaw(...calm), out = { win: 0, s1: 0, tg: new Map(), gd: new Map(), a: new Map(), b: new Map(), sets: new Map(), tb: new Map(), need };
+  const days = DAYS.map(([k, q]) => { const [x, y] = holds(level, gap + k * form); return { x, y, q: done.slice(0, sway(need)).reduce((s, [i, j]) => s * Math.max(1e-4, setLaw(x, y).find((o) => o[0] === i && o[1] === j)?.[2] || 0), q) }; });
   const all = days.reduce((s, d) => s + d.q, 0);
   for (const { x, y, q } of days) {
     const whole = setLaw(x, y), start = done.reduce((s, [i, j]) => [s[0] + (i > j), s[1] + (j > i), s[2] + i, s[3] + j, s[4] + (i + j === 13)], [0, 0, 0, 0, 0]);
     out.s1 += (q / all) * (done.length ? Number(done[0][0] > done[0][1]) : isWon(cur ? setLaw(x, y, ...cur) : whole));
-    let now = new Map([[start.join(), [...start, q / all]]]), first = true;
+    let now = new Map([[start.join(), [...start, q / all]]]), first = true, set = done.length;
     while (now.size) {
-      const next = new Map();
+      const next = new Map(), one = set < sway(need) ? [x, y] : calm, law = first && cur ? setLaw(...one, ...cur) : set < sway(need) ? whole : still;
       for (const [sa, sb, ga, gb, tb, w] of now.values()) {
         if (sa === need || sb === need) {
           if (sa === need) out.win += w;
-          add(out.tg, ga + gb, w); add(out.a, ga, w); add(out.b, gb, w); add(out.sets, sa * 4 + sb, w); add(out.tb, tb, w);
+          add(out.tg, ga + gb, w); add(out.gd, ga - gb, w); add(out.a, ga, w); add(out.b, gb, w); add(out.sets, sa * 4 + sb, w); add(out.tb, tb, w);
           continue;
         }
-        for (const [i, j, r] of first && cur ? setLaw(x, y, ...cur) : whole) {
+        for (const [i, j, r] of law) {
           if (w * r < 1e-7) continue;
           const to = [sa + (i > j), sb + (j > i), ga + i, gb + j, tb + (i + j === 13)], k = to.join();
           const old = next.get(k);
@@ -111,6 +116,7 @@ function lawOf({ p, level, form, need }, done = [], cur = null) {
       }
       now = next;
       first = false;
+      set += 1;
     }
   }
   return out;
@@ -147,6 +153,8 @@ function match(forces, e, m, ids, ranks, live = false) {
     if (k === 's1') return i ? 1 - law().s1 : law().s1;
     if (k === 'tg') return least(law().tg, n);
     if (k === 'gw') return least(i ? law().b : law().a, n);
+    if (k === 'gd') { let s = 0; for (const [d, q] of law().gd) if ((i ? -d : d) >= n) s += q; return Math.min(1, s); }
+    if (k === 'cl') return Math.min(1, law().sets.get(i ? base.need : base.need * 4) || 0);
     if (k === 'sw') return flip(law().sets, i, n);
     if (k === 'st') { let s = 0; for (const [z, q] of law().sets) if ((z >> 2) + (z % 4) >= n) s += q; return Math.min(1, s); }
     if (k === 'tb') return least(law().tb, n);
@@ -159,13 +167,13 @@ function match(forces, e, m, ids, ranks, live = false) {
     aces: () => [0, 1].map((i) => { const r = rate(i); return r == null ? null : (r * meanOf(law().tg)) / 2; }),
     // Plusieurs paris sur le même match sont liés : on joue le match 4000 fois et on compte. tests : [(jeux, i) → chance que ça passe].
     joint(tests) {
-      const days = DAYS.map(([x, q]) => [q, setLaw(...holds(base.level, gapFor(base.p, base.level, base.form, base.need) + x * base.form))]);
+      const days = DAYS.map(([x, q]) => [q, setLaw(...holds(base.level, gapFor(base.p, base.level, base.form, base.need) + x * base.form))]), still = setLaw(...holds(base.level, gapFor(base.p, base.level, 0, base.need)));
       let seed = 7, all = 0;
       const dice = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, each = tests.map(() => 0);
       const draw = (list, at) => { let u = dice(); for (const o of list) { u -= o[at]; if (u <= 0) return o; } return list.at(-1); };
       for (let t = 0; t < 4000; t += 1) {
         const [, one] = draw(days, 0), done = [];
-        for (let x = 0, y = 0; x < base.need && y < base.need;) { const [i, j] = draw(one, 2); done.push([i, j]); if (i > j) x += 1; else y += 1; }
+        for (let x = 0, y = 0; x < base.need && y < base.need;) { const [i, j] = draw(done.length < sway(base.need) ? one : still, 2); done.push([i, j]); if (i > j) x += 1; else y += 1; }
         let ok = 1;
         tests.forEach((test, i) => { const c = Number(test(done)); each[i] += c; ok *= c; });
         all += ok;

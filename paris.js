@@ -252,7 +252,7 @@ const PARIS = (() => {
     const part = l.reg ? SPORTS[l.s].spanOf(r, l.reg) : null, cut = part?.done, [H, A] = part ? [part.home, part.away] : [r.home, r.away]; // un morceau du match : 60 minutes, mi-temps, quart-temps, tiers-temps
     const v = l.t === 'g' ? { both: H + A, home: H, away: A }[l.who] : line ? SPORTS[l.s].stats[l.k].get(line) : null;
     if (v == null) return { v, line, done, live, ok: done ? null : undefined, note: done ? 'N\'a pas joué' : r.note, p: live && !line && r.at < SPORTS[l.s].bench ? SPORTS[l.s].chanceNow(l, r) : null };
-    const sure = l.dir === 'over' ? (v >= l.n ? true : undefined) : v > l.n ? false : undefined; // un over atteint ne se perd plus
+    const sure = SPORTS[l.s].stats[l.k]?.swing && (!done || r.cut) ? undefined : l.dir === 'over' ? (v >= l.n ? true : undefined) : v > l.n ? false : undefined; // un over atteint ne se perd plus
     if (r.cut && sure === undefined && r.sure?.(l) === undefined) return { v, line, ok: null, done, note: 'Abandon' };
     const ok = sure ?? r.sure?.(l) ?? (done || cut ? l.dir !== 'over' : undefined);
     return { v, line, ok, done: done || Boolean(cut), live: live && !cut, note: r.note, p: live && ok === undefined ? SPORTS[l.s].chanceNow(l, r) : null };
@@ -329,6 +329,7 @@ const PARIS = (() => {
     if (l.who === 'draw' && f.v) return `${f.v} but${f.v > 1 ? 's' : ''} d'écart`;
     if (byGap(l)) return f.v === 0 ? 'À égalité' : f.v > 0 ? 'Devant' : 'Derrière'; // l'écart est dans la pastille
     if (fixed(l)) return totals(f.line);
+    if (l.dir === 'over' ? f.v >= l.n : f.v > l.n) return l.dir === 'over' ? 'Bon pour l\'instant' : 'Dépassé pour l\'instant'; // une avance peut encore fondre
     return l.dir === 'over' ? `Encore ${l.n - f.v}` : f.v === l.n ? 'Limite atteinte' : `Marge de ${l.n - f.v}`;
   }
   // Avancée en direct : chrono, ce qu'il reste, et la barre jusqu'au seuil.

@@ -51,6 +51,7 @@ function tipsOf(e, m) {
     for (const i of [0, 1]) {
       put(level, i, 'win', 1, 'over', f.chance('win', i, 1));
       put(level, i, 's1', 1, 'over', f.chance('s1', i, 1));
+      put(level, i, 'cl', 1, 'over', f.chance('cl', i, 1));
       climb(i, 'sw', 1, f.need - 1);
       climb(i, 'gw', five ? 8 : 4, 30);
       climb(i, 'ace', 2, 30);
@@ -94,7 +95,7 @@ function peek(gid) {
   if (!ids) return null;
   if (m.how === 'OFF') return { state: 'off', note: state(m) };
   return { state: m.st, note: state(m), at: 1, e, m, ids, cut: m.how === 'RET' || (m.st === 'post' && m.win == null), players: m.s.length ? Object.fromEntries(ids.map((id, i) => [id, lineOf(m, i)])) : {},
-    sure: (l) => (l.k === 's1' && m.s[0] && PRONO.over(m.s[0]) ? (m.s[0][ids.indexOf(l.id)] > m.s[0][1 - ids.indexOf(l.id)]) : undefined) };
+    sure: (l) => (l.k === 's1' && m.s[0] && PRONO.over(m.s[0]) ? (m.s[0][ids.indexOf(l.id)] > m.s[0][1 - ids.indexOf(l.id)]) : l.k === 'cl' && lineOf(m, ids.indexOf(l.id)).sl > 0 ? false : undefined) };
 }
 const inBet = {
   peek,
@@ -102,7 +103,7 @@ const inBet = {
   started: (gid) => { if (/-duel/.test(gid)) return true; const hit = find(gid); // un duel imaginaire ne se parie pas
     return Boolean(hit && (hit.m.st !== 'pre' || late(hit.m))); },
   shared: (k) => SHARED.has(k),
-  blind: (k) => !['win', 's1', 'gw', 'tg', 'sw', 'st', 'tb'].includes(k), // ESPN ne donne que le score
+  blind: (k) => !['win', 's1', 'cl', 'gw', 'gd', 'tg', 'sw', 'st', 'tb'].includes(k), // ESPN ne donne que le score
   chanceNow: (l, r) => (r?.state === 'in' ? oneOf(forecast(r.e, r.m, true), l.k, r.ids.indexOf(l.id), l.n, l.dir) : null),
   refresh(l, load) {
     const hit = find(l.gid, load);
@@ -116,7 +117,7 @@ const inBet = {
     if (!f) return null;
     const tests = list.map((l) => {
       const i = ids.indexOf(l.id), side = i ? (x) => [x[1], x[0]] : (x) => x, over = l.dir === 'over', sum = (d, get) => d.reduce((n, x) => n + get(side(x)), 0);
-      const value = { win: (d) => Number(side(d.at(-1))[0] > side(d.at(-1))[1]), s1: (d) => Number(side(d[0])[0] > side(d[0])[1]), gw: (d) => sum(d, (x) => x[0]), tg: (d) => sum(d, (x) => x[0] + x[1]), sw: (d) => sum(d, (x) => Number(x[0] > x[1])), st: (d) => d.length, tb: (d) => sum(d, (x) => Number(x[0] + x[1] === 13)) }[l.k];
+      const value = { win: (d) => Number(side(d.at(-1))[0] > side(d.at(-1))[1]), s1: (d) => Number(side(d[0])[0] > side(d[0])[1]), cl: (d) => Number(d.every((x) => side(x)[0] > side(x)[1])), gd: (d) => sum(d, (x) => x[0] - x[1]), gw: (d) => sum(d, (x) => x[0]), tg: (d) => sum(d, (x) => x[0] + x[1]), sw: (d) => sum(d, (x) => Number(x[0] > x[1])), st: (d) => d.length, tb: (d) => sum(d, (x) => Number(x[0] + x[1] === 13)) }[l.k];
       if (value) return (d) => (over ? value(d) >= l.n : value(d) <= l.n);
       return l.k === 'ace' ? (d) => { const c = f.acesIn(i, over ? l.n : l.n + 1, d.reduce((n, x) => n + x[0] + x[1], 0)); return over ? c : 1 - c; } : null;
     });
@@ -288,6 +289,16 @@ async function openDuel(tour = view.tour, first = null) {
 // L'entrée de la page d'accueil.
 const duelCard = () => h('section', { 'data-k': 'duel' }, h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => openDuel(view.tour) }, h('span', { class: 'glyph' }, icon('tennis')), h('span', { class: 'txt' }, h('b', null, 'Comparer deux joueurs'), h('small', null, 'Qui gagnerait, sur quelle surface')), chevron())));
 
+/* Handicap en jeux. n = l'écart minimum : 4 = handicap −3,5 ; −3 = handicap +3,5, qui revient à « 3 jeux d'avance ou moins » pour l'autre joueur. */
+function gapCard(e, m, f, names) {
+  const who = view.gap?.m === m.i ? view.gap.i : Number(f.p < 0.5), foe = 1 - who;
+  const list = Array.from({ length: 22 }, (_, i) => i - 9).filter((n) => n < 0 || n > 1).map((n) => (n > 0 ? [n, legOf(e, m, who, 'gd', n, 'over', f.chance('gd', who, n))] : [n, legOf(e, m, foe, 'gd', -n, 'under', 1 - f.chance('gd', foe, 1 - n))])).filter(([, l]) => l.p >= 0.08 && l.p <= 0.93);
+  return h('section', { class: 'card stack', 'data-k': 'gap' }, h('h2', null, 'Handicap en jeux'),
+    seg('Handicap pour', names.map((x, i) => [i, x]), who, (i) => { view.gap = { m: m.i, i }; redraw(); }),
+    h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque handicap', 'data-rail': `gap-${who}` }, list.map(([n, leg]) => h('button', { type: 'button', class: 'rung', 'data-k': `gap-${who}-${n}`, disabled: /^duel/.test(m.i), 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${names[who]}, handicap ${PARIS.edge(n)}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
+      h('b', { class: 'num' }, PARIS.edge(n)), h('small', null, percent(leg.p)), track(leg.p * 100)))),
+    h('p', { class: 'note' }, `−3,5 : ${names[who]} doit gagner au moins 4 jeux de plus que l'autre sur tout le match. +3,5 : l'autre peut avoir 3 jeux d'avance, pas plus. Vérifié sur 3 125 matchs : 35 % annoncé, 34 % en vrai.`));
+}
 // Ce que le site attend du match, et les paris qui vont avec.
 function outlook(e, m, both) {
   if (m.st === 'post' || m.how === 'OFF') return [];
@@ -310,6 +321,7 @@ function outlook(e, m, both) {
       h('div', { class: 'scores' }, scores.map(({ x, y, p }) => h('div', { 'data-k': `${x}-${y}` }, h('span', null, `${names[x > y ? 0 : 1]} ${Math.max(x, y)}-${Math.min(x, y)}`), h('b', { class: 'num' }, percent(p)), track(100 * p)))),
       aces.every((x) => x != null) && h('p', { class: 'note' }, `Aces attendus : ${names[0]} ${dec(aces[0])}, ${names[1]} ${dec(aces[1])}.`),
       h('p', { class: 'note' }, 'Calculé avec les résultats, la surface, le classement et la qualité de service. Vérifié sur plus de 20 000 matchs depuis 2023 : quand il annonce 75 %, ça arrive environ 3 fois sur 4.')),
+    m.st === 'pre' && gapCard(e, m, f, names),
   ].filter(Boolean);
 }
 function cards(e, m, [a, b]) {

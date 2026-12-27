@@ -27,6 +27,8 @@ const STATS = {
   sw: { chip: 'Sets gagnés', one: 'set gagné', many: 'sets gagnés', def: 2, get: (g) => g.sw },
   bk: { chip: 'Breaks réussis', one: 'break réussi', many: 'breaks réussis', def: 3, get: (g) => both(g.him.bpFaced, g.him.bpSaved, (a, b) => a - b) },
   s1: { chip: '1er set gagné', one: '1er set gagné', many: '1er set gagné', fixed: 1, title: '1er set gagné', show: (v) => (v ? '1er set gagné' : '1er set perdu'), get: (g) => g.s1 },
+  cl: { chip: 'Victoire sans perdre un set', one: 'victoire sans perdre un set', many: 'victoires sans perdre un set', fixed: 1, swing: true, title: 'Victoires sans perdre un set', show: (v) => (v ? 'Aucun set perdu' : 'Au moins un set perdu'), get: (g) => (g.sl == null || g.ret ? null : Number(g.win && g.sl === 0)) },
+  gd: { chip: 'Jeux d\'avance', one: 'jeu d\'avance', many: 'jeux d\'avance', def: 4, swing: true, get: (g) => both(g.gw, g.gl, (a, b) => Math.max(0, a - b)) }, // swing : rien n'est sûr avant la fin, et un abandon annule le pari. 0 = derrière ou à égalité
   st: { chip: 'Sets dans le match', one: 'set dans le match', many: 'sets dans le match', def: 3, get: (g) => both(g.sw, g.sl, (a, b) => a + b) },
   tb: { chip: 'Tie-breaks joués', one: 'tie-break joué', many: 'tie-breaks joués', def: 1, get: (g) => g.tb },
   fs: { chip: '% 1res balles', one: '% de 1res balles', many: '% de 1res balles', def: 60, get: (g) => pct(g.me.in1, g.me.svpt) },
@@ -391,16 +393,16 @@ const show = (v) => (v == null ? '–' : v);
 SPORTS.tennis = {
   label: 'Tennis',
   stats: STATS,
-  main: ['win', 'ace', 'df', 'gw', 'tg', 'sw', 'bk', 's1'],
+  main: ['win', 'ace', 'df', 'gw', 'tg', 'sw', 'bk', 's1', 'cl', 'gd'],
   firstBet: { stat: 'win', n: 1, dir: 'over' },
   aliases: [
-    ['fs', '(?:% ?)?(?:de )?(?:1(?:er|re|ere)s?|premieres?) balles?'],
+    ['gd', 'jeux? d\'avance|handicaps?(?: jeux?)?'], ['fs', '(?:% ?)?(?:de )?(?:1(?:er|re|ere)s?|premieres?) balles?'],
     ['oa', 'aces? (?:adverses?|de l\'adversaire)'], ['ta', 'aces? (?:dans le match|au total|total)'], ['ace', 'aces?'],
     ['df', 'doubles? fautes?|df'], ['tg', 'jeux (?:dans le match|au total|total|joues)'], ['gw', 'jeux? gagnes?|jeux?'],
     ['st', 'sets? (?:dans le match|au total|total|joues)'], ['sw', 'sets? gagnes?|sets?'], ['tb', 'tie ?-?breaks?(?: joues?)?'],
     ['bl', 'breaks? concedes?'], ['bk', 'breaks?(?: reussis?)?'], ['bs', 'balles? de break(?: sauvees?)?'], ['min', 'minutes?|mins?'],
   ],
-  special: [[/(?:^|\s)(?:1er|premier) set(?: gagne)?(?=\s|$)/, 's1'], [/(?:^|\s)(?:victoires?|gagne)(?=\s|$)/, 'win']],
+  special: [[/(?:^|\s)(?:victoires? |gagne )?sans (?:perdre (?:un|de) set|set perdu)(?=\s|$)/, 'cl'], [/(?:^|\s)(?:1er|premier) set(?: gagne)?(?=\s|$)/, 's1'], [/(?:^|\s)(?:victoires?|gagne)(?=\s|$)/, 'win']],
   nicknames: { nole: 'djokovic', rafa: 'nadal', carlitos: 'alcaraz' },
   title: 'Tennis',
   placeholder: 'Joueur, ou « Sinner 10 aces »',
