@@ -360,7 +360,7 @@ const legOf = (g, p, k, n, dir, c) => ({
 const axes = (l) => {
   if (l.t === 'd') return l.side == null ? [0, 0] : [(l.side ? 1 : -1) * Math.SQRT2 * (C.pull[l.k]?.[0] || 0), 0]; // duel entre adversaires : lié à l'écart au score, pas au total
   if (l.t === 'w' || l.t === 'r') return [l.who === 'home' ? 1 : l.who === 'away' ? -1 : 0, 0];
-  if (l.t === 'g') return l.who === 'both' ? [0, 1] : [l.who === 'home' ? C.split[0] : -C.split[0], C.split[1]];
+  if (l.t === 'g') { const k = C.total.parts[l.reg]?.tie || 1, way = l.who === 'home' ? k : -k; return l.who === 'both' ? [0, k] : [way * C.split[0], k * C.split[1]]; } // une mi-temps ne dit qu'une partie du total final
   const [gap, total] = C.pull[l.k] || [0, 0];
   return l.side == null ? [0, total] : [l.side ? gap : -gap, total];
 };
@@ -443,10 +443,10 @@ function rankPicks(list, kind = choice.kind, level = C.rare[kind] ? 'solo' : kin
 
 /* ---------- Analyse d'un match : cartes ---------- */
 // La règle de ton bookmaker ne change pas d'un match à l'autre : le choix est retenu.
-const sixtyOn = () => Boolean(C.sixty && (choice.reg ??= store.get('duree', 0)));
-const spanSeg = () => seg('Durée comptée', [[0, 'Tout le match'], [1, '60 minutes']], choice.reg, (v) => { store.set('duree', v); pick('reg', v)(); });
+const spanNow = () => (choice.reg ??= C.sixty ? store.get('duree', 0) : 0); // 0 : tout le match, sinon un morceau (voir C.total.spans)
+const spanSeg = (value, list = C.total.spans) => seg('Durée comptée', list, value, (v) => { if (C.sixty && v < 2) store.set('duree', v); pick('reg', v)(); });
 function totalCard(g, m, results) {
-  const T = C.total, e = T.expected(g, m.league, results), { dir } = choice, both = choice.total === 'both', reg = sixtyOn() ? 1 : 0, cut = reg ? C.sixty(e).draw : 0; // reg : 60 minutes, sans le but de la prolongation
+  const T = C.total, e = T.expected(g, m.league, results), { dir } = choice, both = choice.total === 'both', reg = spanNow(), part = T.parts[reg];
   const line = e.line ?? e.total, name = T.word[0].toUpperCase() + T.word.slice(1);
   const over = (list) => { const ten = list.slice(-10); return `${ten.filter((r) => r.us + r.them > line).length}/${ten.length}`; };
   const met = results[0].filter((r) => r.opp === g.home.id);
@@ -460,12 +460,12 @@ function totalCard(g, m, results) {
   };
   return h('section', { class: 'card stack' },
     h('h2', null, `${name} du match`),
-    h('div', { class: 'x-score' }, team(g.away, e.away - cut / 2), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, T.sum(cut ? { ...e, total: e.total - cut } : e))), team(g.home, e.home - cut / 2)),
-    C.sixty && spanSeg(),
+    h('div', { class: 'x-score' }, team(g.away, T.mean(e, 'away', reg)), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, T.sum(reg ? { ...e, total: T.mean(e, 'both', reg) } : e))), team(g.home, T.mean(e, 'home', reg))),
+    spanSeg(reg),
     seg(`${name} de`, [['both', 'Les deux'], ['away', g.away.name], ['home', g.home.name]], choice.total, (v) => pick('total', v)()),
     seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], dir, (v) => pick('dir', v)()),
-    h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque total', 'data-rail': `x-${choice.total}` }, T.marks(e, choice.total, dir).sort((a, b) => a - b).map(rung)),
-    results[0].length > 0 && h('dl', { class: 'x-facts' },
+    h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque total', 'data-rail': `x-${choice.total}` }, T.marks(e, choice.total, dir, reg).sort((a, b) => a - b).map(rung)),
+    !part && results[0].length > 0 && h('dl', { class: 'x-facts' },
       h('div', null, h('dt', null, `Plus de ${dec(line)} ${T.word}, 10 derniers`), h('dd', null, `${g.away.name} ${over(results[0])}, ${g.home.name} ${over(results[1])}`)),
       met.length > 0 && h('div', null, h('dt', null, 'Déjà joué cette saison'), h('dd', null, met.map((r) => (r.us > r.them ? `${g.away.name} ${r.us}-${r.them}` : `${g.home.name} ${r.them}-${r.us}`)).join(', ')))),
     h('p', { class: 'note' }, `${T.note(e, reg)} Touche un palier pour l'ajouter au ticket.`));
@@ -665,7 +665,7 @@ function board(g, r, lost) {
 // Total et handicap recalculés pendant le match, avec la cote juste : à comparer aux cotes en direct du bookmaker.
 function nowCard(g, r) {
   if (r.state !== 'in' || !g.line || !g.win) return null;
-  const T = C.total, e = T.expected(g, null), who = choice.now || 'both', all = who === 'both', under = all && choice.dir === 'under', reg = all && sixtyOn() && !r.sixty ? 1 : 0, score = all ? r.home + r.away : who === 'home' ? r.home - r.away : r.away - r.home;
+  const T = C.total, e = T.expected(g, null), who = choice.now || 'both', all = who === 'both', under = all && choice.dir === 'under', spans = T.spans.filter(([v]) => !v || !C.sport.spanOf(r, v).done), reg = all && spans.some(([v]) => v === spanNow()) ? choice.reg : 0, now = reg ? C.sport.spanOf(r, reg) : r, score = all ? now.home + now.away : who === 'home' ? r.home - r.away : r.away - r.home;
   const at = (n) => { // chance d'avoir au moins n (total, ou écart pour l'équipe choisie)
     const p = Math.min(0.9999, Math.max(1e-4, all ? T.over(e, 'both', n, reg) : lead(e, g, who, n)));
     return C.sport.chanceNow(all ? { t: 'g', who, n, dir: 'over', p, reg } : { t: 'w', who, n, dir: 'over', p }, r);
@@ -689,11 +689,11 @@ function nowCard(g, r) {
   const rung = ({ n, c }) => { const p = under ? 1 - c : c, name = all ? `${under ? n - 1 : n} ${T.word} ou ${under ? 'moins' : 'plus'}` : n === 1 ? 'victoire' : `handicap ${PARIS.edge(n)}`; return h('button', { type: 'button', class: 'rung still', 'data-k': `now-${n}`, 'aria-label': `${name}, ${percent(p)}, enregistrer ce pari en direct`, onclick: () => PARIS.openLive(leg(n)) }, h('b', { class: 'num' }, all ? (under ? `${n - 1}−` : `${n}+`) : n === 1 ? 'Victoire' : PARIS.edge(n)), h('small', null, percent(p)), h('small', { class: 'odd' }, `cote ${cote(p)}`)); };
   return h('section', { class: 'card stack', 'data-k': 'now' }, h('h2', null, 'Chances en direct'),
     seg('Pari en direct', [['both', `Total ${T.word}`], ['away', g.away.name], ['home', g.home.name]], who, (v) => pick('now', v)()),
-    all && C.sixty && !r.sixty && spanSeg(),
+    all && spans.length > 1 && spanSeg(reg, spans),
     all && seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], choice.dir, (v) => pick('dir', v)()),
     shown.length ? h('div', { class: 'scrollx ladder', 'data-rail': `now-${who}` }, shown.map(rung)) : h('p', { class: 'empty' }, 'Plus rien à jouer sur ce pari.'),
     C.sixty && !r.sixty && r.at < 3600 && [h('h3', { class: 'sub' }, 'Au bout des 60 minutes (1 N 2)'), sixtyRow(g, C.sixty(e), (leg) => ({ onclick: () => PARIS.openLive(leg) }), (leg) => C.sport.chanceNow(leg, r))],
-    h('p', { class: 'note' }, `${all ? '' : 'Handicap de l\'équipe à la fin du match. '}La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. Touche un palier pour enregistrer un pari pris en direct. ${C.liveNote}`));
+    h('p', { class: 'note' }, `${all ? '' : 'Handicap de l\'équipe à la fin du match. '}La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. Touche un palier pour enregistrer un pari pris en direct. ${T.parts[reg] ? C.partNote : C.liveNote}`));
 }
 
 // Direct ou résultat : mes paris sur ce match, meilleurs joueurs, score par période, comparaison des équipes.

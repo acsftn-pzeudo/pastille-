@@ -182,18 +182,42 @@ function edges(e, g, who) {
   return [-12, -9, -6, -4, -2, 0, 2, 4, 6, 9, 12].map((d) => book + d).filter((n) => n !== 0 && n !== 1);
 }
 
+// Un morceau du match : sa part des points attendus, l'écart type du total puis d'une équipe, et son lien avec le total final. Mesuré sur 458 matchs.
+const PARTS = { 1: { end: 1440, n: 2, share: 0.499, both: 11.5, one: 8.2, tie: 0.66 }, 2: { end: 720, n: 1, share: 0.249, both: 8.1, one: 6, tie: 0.45 } };
+const partSd = (who, reg) => PARTS[reg][who === 'both' ? 'both' : 'one'];
+// Le score de ce morceau, et s'il est fini.
+function spanOf(r, reg) {
+  const { end, n } = PARTS[reg], still = r.state === 'in' && r.at < end, sum = (side) => (still ? r[side] : r.lines[side].slice(0, n).reduce((a, v) => a + (Number(v) || 0), 0));
+  return { home: sum('home'), away: sum('away'), done: !still && r.lines.home.length >= n };
+}
+// Un quart-temps démarre doucement et s'accélère (fautes, lancers francs) : points en plus selon les minutes qui lui restent. Mesuré sur 229 matchs.
+const pace = (m) => (m > 10 ? 1.4 * (12 - m) / 2 : m > 1 ? 0.6 + 0.8 * Math.min(1, (m - 1) / 7) : 0.6 * m);
+function partNow(leg, r) {
+  const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p, s = spanOf(r, leg.reg), seen = leg.who === 'both' ? s.home + s.away : s[leg.who];
+  if (seen >= need || s.done) return Number(over === seen >= need);
+  const sd = partSd(leg.who, leg.reg), f = r.at / PARTS[leg.reg].end, left = Math.max(0, 1 - f);
+  const center = solve(`${leg.reg}|${leg.who}|${need}|${before}`, need - 60, need + 60, (x) => above(x, sd, need) < before);
+  const more = pace(((PARTS[leg.reg].end - r.at) / 60) % 12) / (leg.who === 'both' ? 1 : 2);
+  const c = above(seen + more + left * ((1 - 0.2 * f) * center + 0.2 * seen), 0.94 * sd * Math.sqrt(left) + 0.4, need);
+  return over ? c : 1 - c;
+}
+
 const points = {
   word: 'points', expected,
+  spans: [[0, 'Tout le match'], [1, '1re mi-temps'], [2, '1er quart']],
+  parts: PARTS,
+  mean: (e, who, reg) => (reg ? PARTS[reg].share : 1) * e[who === 'both' ? 'total' : who],
   show: (v) => String(Math.round(v)),
   sum: (e) => e.total.toLocaleString('fr-FR', { maximumFractionDigits: e.book ? 1 : 0 }),
-  over: (e, who, n) => above({ both: e.total, away: e.away, home: e.home }[who], who === 'both' ? 18 : 11.5, n),
-  marks(e, who, dir) {
+  over: (e, who, n, reg) => above(points.mean(e, who, reg), reg ? partSd(who, reg) : who === 'both' ? 18 : 11.5, n),
+  marks(e, who, dir, reg) {
+    if (reg) return [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((d) => Math.round(points.mean(e, who, reg)) + d * (reg === 1 && who === 'both' ? 3 : 2));
     const mid = Math.round({ both: e.total, away: e.away, home: e.home }[who] / 5) * 5;
     const list = new Set([-20, -15, -10, -5, 0, 5, 10, 15, 20].map((d) => mid + d));
     if (e.book && who === 'both') list.add(dir === 'over' ? Math.ceil(e.total) : Math.floor(e.total));
     return [...list];
   },
-  note: (e) => (e.book ? 'Basé sur la ligne des bookmakers : pile dessus, c\'est du 50/50.' : 'Estimé avec les scores des deux équipes, pas encore de ligne des bookmakers.'),
+  note: (e, reg) => (reg ? `${reg === 1 ? 'La première mi-temps compte pour la moitié' : 'Le premier quart-temps compte pour un quart'} des points attendus (mesuré sur 458 matchs).` : e.book ? 'Basé sur la ligne des bookmakers : pile dessus, c\'est du 50/50.' : 'Estimé avec les scores des deux équipes, pas encore de ligne des bookmakers.'),
 };
 
 // Les absents et ce que leur absence change.
@@ -254,6 +278,7 @@ const TIE = [[0.2, 0.17, 0.19, 0.12, 0.05, 0.05, 0.03], [0.6, 0.09, 0.28, 0.1, 0
 const tied = (seconds, gap) => { const near = part((60 - seconds) / 40), at = (i) => TIE[i][gap] || 0; return part((300 - seconds) / 120) * ((1 - near) * at(0) + near * at(1)); };
 function chanceNow(leg, r) {
   if (leg.p == null || r?.state !== 'in') return null;
+  if (leg.reg) return partNow(leg, r);
   const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
   const f = Math.min(1, r.at / 2880), left = r.at < 2880 ? 1 - f : ((300 - ((r.at - 2880) % 300)) % 300) / 2880 || (r.home === r.away ? OVERTIME : 0);
   // Une fin de match serrée peut partir en prolongation : 5 minutes de points en plus.
@@ -334,6 +359,7 @@ return {
   // Lien de chaque stat avec l'écart de son équipe et avec le total du match (458 matchs). Deux coéquipiers ne sont pas liés : ce que l'un prend, l'autre ne l'a pas.
   pull: { pts: [0.13, 0.16], reb: [0.09, -0.09], ast: [0.13, 0.12], tpm: [0.12, 0.1], stl: [0.03, 0], blk: [0.04, 0], pa: [0.16, 0.18], pr: [0.15, 0.1], pra: [0.17, 0.12], ra: [0.14, 0] },
   split: [0.62, 0.78],
+  partNote: 'Testé sur 229 matchs rejoués : 75 % annoncé, 73 % en vrai.',
   liveNote: 'Testé sur 248 fins de match rejouées : 75 % annoncé, 74 % en vrai.',
   mixNote: 'Sur 293 matchs rejoués, les combinés annoncés à 35 % sont passés 36 fois sur 100.',
   issueNote: 'D\'après la cote des bookmakers. Sur les 458 matchs de la saison, les favoris annoncés à 70 % ont gagné 68 % du temps.',
@@ -362,7 +388,7 @@ return {
     starsTitle: 'Meilleurs marqueurs',
     goal: ['point', 'points'], // ce qu'on compte au tableau d'affichage
     bench: 1440, // toujours sur le banc après la mi-temps : il ne jouera sans doute pas
-    chanceNow,
+    chanceNow, spanOf, spanSay: { 1: 'en 1re mi-temps', 2: 'au 1er quart-temps' },
     headline: [['pts', 'Points'], ['reb', 'Rebonds'], ['ast', 'Passes'], ['min', 'Minutes']].map(([k, t]) => [t, (list) => average(list, STATS[k].get)]),
     columns: E.columns([
       ['Min', (g) => g.min], ['Pts', (g) => g.pts], ['Reb', (g) => g.reb], ['Pas', (g) => g.ast], ['3 pts', (g) => `${g.tpm}/${g.tpa}`],

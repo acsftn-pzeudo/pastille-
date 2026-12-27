@@ -619,6 +619,7 @@ function setSky() {
 const NEWS_AT = 2;
 const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
+  ['nba', 'Mi-temps, quart et tiers', 'Le total de points ou de buts se choisit aussi sur la 1re mi-temps, le 1er quart-temps ou le 1er tiers-temps, avant et pendant le match.'],
   ['nhl', 'Hockey sur 60 minutes', 'Victoire, nul ou défaite à la fin du troisième tiers : le 1 N 2 des bookmakers français. Le nombre de buts se compte avec ou sans la prolongation, au choix, et les tirs au but se suivent un par un.'],
   ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
   ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],

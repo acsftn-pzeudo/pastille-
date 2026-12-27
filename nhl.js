@@ -220,11 +220,23 @@ function expected(g, league = null) {
   guesses.set(name, e);
   return e;
 }
+// Le premier tiers-temps : 30 % des buts attendus, et une loi de Poisson (556 matchs).
+const FIRST = 0.3;
+const poisson = (mean, n) => { let p = Math.exp(-mean), c = 1; for (let i = 0; i < n; i += 1) { c -= p; p *= mean / (i + 1); } return Math.max(0, c); };
+// Le score d'un morceau du match (1 : les 60 minutes, 2 : le premier tiers), et s'il est fini.
+function spanOf(r, reg) {
+  if (reg === 1) return r.sixty === 'draw' ? { home: Math.min(r.home, r.away), away: Math.min(r.home, r.away), done: true } : { home: r.home, away: r.away, done: Boolean(r.sixty) };
+  const still = r.state === 'in' && r.at < 1200 && r.lines.home.length < 2, get = (side) => (still ? r[side] : Number(r.lines[side][0]) || 0);
+  return { home: get('home'), away: get('away'), done: !still && r.lines.home.length > 0 };
+}
 const goals = {
-  word: 'buts', expected, show: dec1, sum: (e) => dec1(e.total),
-  over: (e, who, n, reg) => (reg ? at60(e).flat(who, n) : e.least(who, n)),
-  marks(e, who) { const mid = Math.round(e[who === 'both' ? 'total' : who]); return (who === 'both' ? [-3, -2, -1, 0, 1, 2, 3, 4] : [-2, -1, 0, 1, 2, 3]).map((d) => mid + d).filter((n) => n > 0); },
-  note: (e, reg) => (e.book ? 'Calculé à partir des cotes des bookmakers.' : 'Estimé avec la moyenne de la ligue et la force des équipes, pas encore de cotes des bookmakers.') + (reg ? ' Seuls les buts des trois tiers-temps comptent.' : ' Prolongation et tirs au but comptent pour un but.'),
+  word: 'buts', expected,
+  spans: [[0, 'Tout le match'], [1, '60 minutes'], [2, '1er tiers']],
+  parts: { 2: { tie: 0.59 } },
+  mean: (e, who, reg) => { const all = e[who === 'both' ? 'total' : who]; return reg === 2 ? FIRST * all : reg ? all - at60(e).sixty.draw / (who === 'both' ? 1 : 2) : all; }, show: dec1, sum: (e) => dec1(e.total),
+  over: (e, who, n, reg) => (reg === 2 ? poisson(goals.mean(e, who, 2), n) : reg ? at60(e).flat(who, n) : e.least(who, n)),
+  marks(e, who, dir, reg) { if (reg === 2) return who === 'both' ? [1, 2, 3, 4, 5] : [1, 2, 3]; const mid = Math.round(e[who === 'both' ? 'total' : who]); return (who === 'both' ? [-3, -2, -1, 0, 1, 2, 3, 4] : [-2, -1, 0, 1, 2, 3]).map((d) => mid + d).filter((n) => n > 0); },
+  note: (e, reg) => (e.book ? 'Calculé à partir des cotes des bookmakers.' : 'Estimé avec la moyenne de la ligue et la force des équipes, pas encore de cotes des bookmakers.') + (reg === 2 ? ' Le premier tiers-temps donne 30 % des buts (mesuré sur 556 matchs).' : reg ? ' Seuls les buts des trois tiers-temps comptent.' : ' Prolongation et tirs au but comptent pour un but.'),
 };
 function dec1(v) { return dec(v); } // dec vient d'app.js, chargé après ce fichier
 
@@ -403,6 +415,10 @@ function chanceNow(leg, r) {
       const late = part((f - 0.6) / 0.25); // le calcul de fin de match prend le relais pendant le troisième tiers
       c = (late < 1 ? (1 - late) * scores(6.1 * x * left, 6.1 * (1 - x) * left, us, them).margin(need) : 0) + (late > 0 ? late * finish(x, 60 * (1 - f), us - them, need) : 0);
     }
+  } else if (leg.reg === 2) {
+    const s = spanOf(r, 2), seen = leg.who === 'both' ? s.home + s.away : s[leg.who];
+    if (seen >= need || s.done) c = Number(seen >= need);
+    else c = poisson(solve(`p1|${need}|${first}`, 0.01, 12, (x) => poisson(x, need) < first) * (1 - Math.min(1, r.at / 1200)), need - seen);
   } else if (leg.t === 'g') {
     const { who, reg } = leg, here = who === 'both' ? r.home + r.away : r[who], fn = reg ? 'flat' : 'least', even = reg ? 1.5 : 1.3;
     if (here >= need) c = 1;
@@ -466,6 +482,7 @@ return {
   // Lien de chaque stat avec l'écart de son équipe et avec le total du match, puis entre deux joueurs (557 matchs).
   pull: { g: [0.24, 0.22], a: [0.29, 0.28], pts: [0.37, 0.35], ppp: [0.18, 0.24], sog: [0.03, 0.05], sv: [0.15, 0] },
   split: [0.73, 0.68],
+  partNote: 'Testé sur 250 matchs rejoués : 76 % annoncé, 78 % en vrai.',
   liveNote: 'Testé sur 557 matchs rejoués : 75 % annoncé, 76 % en vrai.',
   mixNote: 'Sur 296 matchs rejoués, les combinés annoncés à 33 % sont passés 38 fois sur 100.',
   mates: (a, b, same) => (same ? MATES : RIVALS)[[a, b].sort().join()],
@@ -533,7 +550,7 @@ return {
     starsTitle: 'Meilleurs pointeurs',
     goal: ['but', 'buts'],
     bench: 1200, // un joueur sans présence après un tiers-temps ne jouera sans doute pas
-    chanceNow,
+    chanceNow, spanOf, spanSay: { 1: 'en 60 minutes', 2: 'au 1er tiers-temps' },
     headline: [['Points', mean('pts')], ['Buts', mean('g')], ['Passes', mean('a')], ['Tirs', mean('sog')]],
     columns: E.columns([['Min', (g) => dash(g.toi)], ['Pts', (g) => g.pts], ['B', (g) => g.g], ['P', (g) => g.a], ['Tirs', (g) => dash(g.sog)], ['+/−', (g) => (g.pm > 0 ? `+${g.pm}` : String(dash(g.pm)).replace('-', '−'))], ['Sup', (g) => g.ppp], ['Pén', (g) => dash(g.pim)], ['But V', (g) => dash(g.gwg)]]),
     career: [['Pts', sum('pts')], ['B', sum('g')], ['P', sum('a')], ['Tirs', mean('sog')], ['Min', mean('toi')]],

@@ -9,7 +9,7 @@ const PARIS = (() => {
 
   /* ---------- Ticket ---------- */
   const slot = (l) => (l.t === 'd' ? `${l.gid}|${[l.id, l.id2].sort().join('-')}|${l.k}` : l.t === 'p' ? `${l.gid}|${l.id}|${l.k}` : `${l.gid}|${l.t === 'w' || l.t === 'r' ? 'w' : l.who}`); // un seul pari sur le résultat par match
-  const same = (a, b) => slot(a) === slot(b) && a.t === b.t && !a.reg === !b.reg && a.id === b.id && a.who === b.who && a.n === b.n && a.dir === b.dir;
+  const same = (a, b) => slot(a) === slot(b) && a.t === b.t && (a.reg || 0) === (b.reg || 0) && a.id === b.id && a.who === b.who && a.n === b.n && a.dir === b.dir;
   const plus = (v, show = String) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${show(Math.abs(v))}`, edge = (n) => plus(0.5 - n, dec); // écart minimum 5 = handicap −4,5
   const legs = () => store.get('ticket', []).filter((l) => l.date > Date.now() - 432e5); // les vieux matchs sortent tout seuls
   const typed = { odds: '', stake: '', name: '' };
@@ -119,7 +119,7 @@ const PARIS = (() => {
     return all;
   }
 
-  const legText = (l) => (l.t === 'd' ? `Duel, ${SPORTS[l.s].stats[l.k].chip.toLowerCase()}` : l.t === 'r' ? l.who === 'draw' ? 'Au bout de 60 minutes' : 'Victoire en 60 minutes' : l.t === 'w' ? l.n === 1 ? 'Victoire' : `Handicap ${edge(l.n)}` : l.t === 'p' ? betName({ stat: l.k, n: l.n, dir: l.dir }, l.s) : l.t === 'g' ? `${l.n} ${SPORTS[l.s].goal[l.n > 1 ? 1 : 0]} ou ${l.dir === 'over' ? '+' : 'moins'}${l.reg ? ' en 60 minutes' : ''}` : '');
+  const legText = (l) => (l.t === 'd' ? `Duel, ${SPORTS[l.s].stats[l.k].chip.toLowerCase()}` : l.t === 'r' ? l.who === 'draw' ? 'Au bout de 60 minutes' : 'Victoire en 60 minutes' : l.t === 'w' ? l.n === 1 ? 'Victoire' : `Handicap ${edge(l.n)}` : l.t === 'p' ? betName({ stat: l.k, n: l.n, dir: l.dir }, l.s) : l.t === 'g' ? `${l.n} ${SPORTS[l.s].goal[l.n > 1 ? 1 : 0]} ou ${l.dir === 'over' ? '+' : 'moins'}${l.reg ? ` ${SPORTS[l.s].spanSay[l.reg]}` : ''}` : '');
   const face = (l) => (l.t === 'd' || (l.t === 'p' && !SPORTS[l.s]?.shared?.(l.k)) ? avatar({ name: l.name, color: l.color, photo: SPORTS[l.s]?.face?.(l.id) }) : h('span', { class: 'glyph', 'aria-hidden': 'true' }, icon(l.t === 'm' ? 'ticket' : l.s)));
 
   const addButton = (leg, label = `${leg.name}, ${legText(leg)}`) => {
@@ -249,7 +249,7 @@ const PARIS = (() => {
       const v = l.who === 'home' ? r.home - r.away : r.away - r.home, ok = done ? v >= l.n : undefined;
       return { v, ok, done, live, note: r.note, p: live ? SPORTS[l.s].chanceNow(l, r) : null };
     }
-    const cut = l.reg && r.sixty, [H, A] = cut === 'draw' ? Array(2).fill(Math.min(r.home, r.away)) : [r.home, r.away]; // buts des 60 minutes seulement
+    const part = l.reg ? SPORTS[l.s].spanOf(r, l.reg) : null, cut = part?.done, [H, A] = part ? [part.home, part.away] : [r.home, r.away]; // un morceau du match : 60 minutes, mi-temps, quart-temps, tiers-temps
     const v = l.t === 'g' ? { both: H + A, home: H, away: A }[l.who] : line ? SPORTS[l.s].stats[l.k].get(line) : null;
     if (v == null) return { v, line, done, live, ok: done ? null : undefined, note: done ? 'N\'a pas joué' : r.note, p: live && !line && r.at < SPORTS[l.s].bench ? SPORTS[l.s].chanceNow(l, r) : null };
     const sure = l.dir === 'over' ? (v >= l.n ? true : undefined) : v > l.n ? false : undefined; // un over atteint ne se perd plus
@@ -551,7 +551,7 @@ const PARIS = (() => {
     if (l.t === 'd') return [l.id, l.id2].every((x) => /^\d+$/.test(x)) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, id2: l.id2, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }) } : null;
     if (l.t === 'w') return ['home', 'away'].includes(l.who) && Number.isInteger(l.n) ? { ...common, who: l.who } : null;
     if (l.t === 'r') return from === 'nhl' && ['home', 'draw', 'away'].includes(l.who) ? { ...common, who: l.who } : null;
-    return l.t === 'g' && ['both', 'home', 'away'].includes(l.who) ? { ...common, who: l.who, ...(l.reg === 1 && from === 'nhl' && { reg: 1 }) } : null;
+    return l.t === 'g' && ['both', 'home', 'away'].includes(l.who) ? { ...common, who: l.who, ...([1, 2].includes(l.reg) && SPORTS[from]?.spanSay && { reg: l.reg }) } : null;
   }
   function cleanBet(b) {
     const ok = b && typeof b === 'object' && /^\d+$/.test(b.id) && b.at > 0 && b.odds > 1 && b.stake > 0 && Array.isArray(b.legs) && b.legs.length && b.legs.length <= 30;
