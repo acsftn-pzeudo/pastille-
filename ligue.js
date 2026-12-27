@@ -231,10 +231,12 @@ function gameCard(g, mini = false) {
   const side = (t) => h('span', { class: 'g-side' }, teamBadge(t.abbr, true), h('b', null, mini ? t.abbr : t.name), !mini && h('small', null, t.record));
   const pts = (t) => h('span', { 'data-roll': '' }, String(t.score));
   const night = g.date.getHours() < 8, when = !shownDay ? whenWord(g) : !night ? '' : mini ? 'nuit' : 'Dans la nuit'; // un autre jour : il est déjà dans le titre
-  const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), when && h('small', null, when)]
+  // Le favori des bookmakers prend la place du jour quand il n'apprend rien (« Cette nuit » sur tous les matchs).
+  const top = g.win && (shownDay || ['Aujourd\'hui', 'Ce soir', 'Cette nuit'].includes(when)) ? (g.win >= 0.5 ? g.home : g.away) : null, odds = top && percent(Math.max(g.win, 1 - g.win));
+  const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), top ? h('small', { class: 'num' }, `${top.abbr} ${odds}`) : when && h('small', null, when)]
     : [g.state !== 'pre' && h('b', { class: 'num' }, pts(g.away), ' - ', pts(g.home)), h('small', { class: g.state === 'in' ? 'onair' : null }, g.note)];
   return h('button', { type: 'button', class: mini ? 'game mini' : 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
-    'aria-label': `${g.away.name} chez ${g.home.name}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}` : `${g.away.score} à ${g.home.score}, ${g.note}`}`, onclick: () => openGame(g) },
+    'aria-label': `${g.away.name} chez ${g.home.name}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}${top ? `, ${top.name} à ${odds}` : ''}` : `${g.away.score} à ${g.home.score}, ${g.note}`}`, onclick: () => openGame(g) },
   side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home), !mini && h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
 }
 
