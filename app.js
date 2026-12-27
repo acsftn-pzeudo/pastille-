@@ -341,10 +341,10 @@ const photo = (src, now) => h('img', { alt: '', loading: now ? null : 'lazy', sr
 const small = (src) => src.replace('w=350&h=254', 'w=160&h=116'); // cinq fois plus léger, bien assez pour une pastille
 function avatar(p) {
   const color = /^[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '4a5160';
-  const [r, g, b] = [0, 2, 4].map((i) => (Number.parseInt(color.slice(i, i + 2), 16) / 255) ** 2.2);
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18;
+  const [r, g, b] = [0, 2, 4].map((i) => { const v = Number.parseInt(color.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179; // à ce seuil, noir ou blanc, les initiales gardent toujours un contraste de 4,5
   const words = (p.name || '').split(/[ -]/).filter(Boolean);
-  return h('span', { class: 'ava', 'aria-hidden': 'true', style: `--c:#${color};--on:${light ? '#111114' : '#fff'}` },
+  return h('span', { class: 'ava', 'aria-hidden': 'true', style: `--c:#${color};--on:${light ? '#000' : '#fff'}` },
     words.length > 0 && words[0][0] + (words.length > 1 ? words.at(-1)[0] : ''), photoOf(p) && photo(small(photoOf(p))));
 }
 const update = (fn) => () => { fn(); render(); };

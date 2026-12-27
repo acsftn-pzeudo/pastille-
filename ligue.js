@@ -349,7 +349,7 @@ const moveLine = (l, open, late) => h('div', { class: 'pick' }, h('button', { ty
   avatar({ name: l.name, color: l.color, photo: face(l.id) }), h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, `${dec(l.mean)} ${C.stats[l.k].many} attendu${/passes/.test(C.stats[l.k].many) ? 'e' : ''}s`),
     h('small', null, l.out && h('span', { class: 'maybe' }, l.out), [`${dec(l.avg)} d'habitude`, l.why, late && `${l.foe} ${hour(new Date(l.date))}`].filter(Boolean).map((x) => x.replaceAll(' ', '\u00a0')).join(' · '))),
   h('span', { class: 'x-odds' }, h('b', { class: `num ${l.gap > 0 ? 'good' : 'bad'}` }, `${l.gap > 0 ? '+' : '−'}${Math.round(100 * Math.abs(l.gap))} %`))));
-const moveCard = (title, list, open, late, more) => list.length > 0 && h('section', { 'data-k': title }, h('div', { class: 'line head-line' }, h('h2', null, title), more), h('div', { class: 'card' }, h('div', { class: 'picks flush' }, list.map((l) => moveLine(l, open, late)))));
+const moveCard = (title, list, open, late, more, kind = '') => list.length > 0 && h('section', { 'data-k': title }, h('div', { class: 'line head-line' }, h('h2', null, title), more), h('div', { class: 'card' }, h('div', { class: `picks flush ${kind}` }, list.map((l) => moveLine(l, open, late)))));
 // Tous les paris intéressants d'un match : pour chaque joueur et chaque stat, le plus haut seuil à chaque niveau de risque.
 // C.solo : une stat trop rare pour ces niveaux (marquer un but), classée à part.
 function picksOf(g, m) {
@@ -643,16 +643,16 @@ function soloSection() {
 function serieSection() {
   const d = day().value && dayPicks();
   if (!d || !d.games.length || d.done < d.games.length) return null;
-  const top = rankPicks(d.list, 'serie').slice(0, 3);
+  const top = rankPicks(d.list, 'serie').slice(0, 4); // le quatrième ne se voit que sur deux colonnes
   return top.length > 0 && h('section', { 'data-k': 'serie' }, h('div', { class: 'line head-line' }, h('h2', null, 'En pleine série'), allLink('serie')),
-    h('div', { class: 'card' }, h('div', { class: 'picks flush' }, top.map((l) => pickLine(l, go, pickSub(l))))));
+    h('div', { class: 'card' }, h('div', { class: 'picks flush trio' }, top.map((l) => pickLine(l, go, pickSub(l))))));
 }
 
 // Les joueurs attendus au-dessus de leur moyenne ce soir, et la liste complète, baisses comprises.
 function moveSection() {
   const d = day().value && dayPicks();
   if (!C.moves || !d || !d.games.length || d.done < d.games.length) return null;
-  return moveCard('En hausse ce soir', moves(d.list, true).slice(0, 3), go, true, h('button', { type: 'button', class: 'link', 'data-k': 'all-moves', onclick: () => openMoves() }, 'Tout voir'));
+  return moveCard('En hausse ce soir', moves(d.list, true).slice(0, 4), go, true, h('button', { type: 'button', class: 'link', 'data-k': 'all-moves', onclick: () => openMoves() }, 'Tout voir'), 'trio');
 }
 function openMoves(top = 0) {
   const open = opener((at) => openMoves(at));

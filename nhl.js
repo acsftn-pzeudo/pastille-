@@ -52,7 +52,7 @@ function clock({ type, period, displayClock }) {
   if (type.state === 'post') return { OT: 'Terminé, prol.', SO: 'Terminé, t.a.b.' }[type.altDetail] || 'Terminé';
   if (type.state !== 'in' || !period) return '';
   const name = periodName(period);
-  return type.name === 'STATUS_END_PERIOD' ? `Fin ${name}` : `${name}${period < 5 && displayClock && displayClock !== '0:00' ? ` ${displayClock}` : ''}`;
+  return type.name === 'STATUS_END_PERIOD' ? `Fin ${name.toLowerCase()}` : `${name}${period < 5 && displayClock && displayClock !== '0:00' ? ` ${displayClock}` : ''}`;
 }
 
 function more(comp, odds) {

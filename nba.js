@@ -60,8 +60,15 @@ function played({ period, displayClock }) {
   const [m, s] = /:/.test(displayClock || '') ? displayClock.split(':') : [0, displayClock || 0];
   return (period <= 4 ? period * 720 : 2880 + (period - 4) * 300) - (Number(m) * 60 + Number(s));
 }
-const clock = ({ type, period, displayClock }) => ({ STATUS_HALFTIME: 'Mi-temps', STATUS_END_PERIOD: `Fin QT${period}` }[type.name]
-  || (type.state === 'in' ? `${period > 4 ? 'Prol.' : `QT${period}`} ${displayClock || ''}`.trim() : ''));
+// Sous la minute, l'horloge arrive en secondes : « 14.9 » devient « 14,9 s ».
+const ticks = (t) => (/^\d+\.\d$/.test(t || '') ? `${t.replace('.', ',')} s` : t || '');
+function clock({ type, period, displayClock }) {
+  if (type.name === 'STATUS_HALFTIME') return 'Mi-temps';
+  if (type.state === 'post') return type.completed && /OT/.test(`${type.shortDetail} ${type.detail} ${type.altDetail}`) ? 'Terminé, prol.' : '';
+  const name = period > 5 ? `${period - 4}e prol.` : period > 4 ? 'prol.' : `QT${period}`;
+  if (type.name === 'STATUS_END_PERIOD' || (type.state === 'in' && displayClock === '0.0')) return `Fin ${name}`;
+  return type.state === 'in' ? `${name.replace(/^p/, 'P')} ${ticks(displayClock)}`.trim() : '';
+}
 
 function teams(data) {
   const names = Object.fromEntries(data.categories.filter((c) => c.names).map((c) => [c.name, c.names]));
