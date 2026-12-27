@@ -74,7 +74,7 @@ const MAX_N = 400;
 const TABS = { suivis: 'Suivis', nba: 'Basket', nhl: 'Hockey', tennis: 'Tennis', paris: 'Paris' };
 const S = {
   root: 'nba', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
-  bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null,
+  bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null, mates: null,
   editing: false, push: false, rootY: 0, again: null,
 };
 // Au hockey, un gardien n'a pas les stats d'un joueur de champ : kinds donne la version du sport qui lui convient.
@@ -125,7 +125,9 @@ const has = (g) => measured(S.sport, S.bet)(g);
 const passes = (g) => passing(S.sport, S.bet)(g);
 
 const active = (k) => S.filters[k] && S.filters[k] !== 'all';
-const keep = (g, skip) => sport().filters.every((f) => f.key === skip || !active(f.key) || f.test(g, S.filters[f.key])) && (skip === 'opp' || !active('opp') || S.filters.opp === g.opp);
+const keep = (g, skip) => sport().filters.every((f) => f.key === skip || !active(f.key) || f.test(g, S.filters[f.key])) && (skip === 'opp' || !active('opp') || S.filters.opp === g.opp)
+  && (skip === 'mate' || !active('mate') || Boolean(mate(S.filters.mate)?.off.includes(g.id)));
+const mate = (id) => S.mates?.list?.find((x) => x.id === id);
 const lastN = () => Number(/^last(\d+)$/.exec(S.period)?.[1] || 0);
 const visible = () => (lastN() ? S.recent.filter((g) => keep(g) && has(g)).slice(-lastN()) : S.games.filter((g) => keep(g) && has(g)));
 const missing = () => (lastN() ? 0 : S.games.filter((g) => keep(g) && !has(g)).length);
@@ -155,6 +157,7 @@ const oppName = (id) => [...S.games, ...S.recent].find((g) => g.opp === id)?.opp
 const filterNames = () => [
   ...sport().filters.filter((f) => active(f.key)).map((f) => f.options.find(([v]) => v === S.filters[f.key])[1]),
   ...(active('opp') ? [`contre ${oppName(S.filters.opp)}`] : []),
+  ...(active('mate') ? [`sans ${mate(S.filters.mate)?.name}`] : []),
 ];
 const periodName = () => (lastN() ? `${lastN()} derniers matchs` : S.period ? `saison ${sport().seasonName(Number(S.period))}` : '');
 
@@ -215,7 +218,7 @@ function goBack() {
 async function openPlayer(id, bet, period, hint) {
   const token = ++S.token;
   if (bet) S.bet = bet;
-  Object.assign(S, { player: { id, hint }, data: null, seasons: [], recent: [], games: [], period: period || null, filters: {}, tab: 'games', showAll: false, career: null, error: null, busy: true });
+  Object.assign(S, { player: { id, hint }, data: null, seasons: [], recent: [], games: [], period: period || null, filters: {}, tab: 'games', showAll: false, career: null, error: null, busy: true, mates: null });
   render();
   scrollTo({ top: 0, behavior: 'instant' });
   try {
@@ -264,8 +267,19 @@ async function setPeriod(period, token = ++S.token) {
       S.error = e;
     }
   }
+  if (active('mate')) { await loadMates(); if (token !== S.token) return; }
   S.busy = false;
   render();
+}
+
+// Les matchs manqués par ses coéquipiers, sur la période affichée. Chargé seulement quand on le demande.
+async function loadMates() {
+  const games = lastN() ? S.recent : S.games, name = `${S.sport}|${S.player.id}|${lastN() ? 'last' : S.period}|${games.length}`;
+  if (S.mates?.name === name && !S.mates.error) return;
+  const mine = S.mates = { name, list: active('mate') ? S.mates?.list : null };
+  try { mine.list = await sport().mates(S.player, games); } catch (e) { mine.error = e; }
+  if (active('mate') && !mate(S.filters.mate)) S.filters = { ...S.filters, mate: 'all' }; // toujours présent sur cette période
+  if (S.mates === mine && !S.busy) render();
 }
 
 // Après un import de données : on recharge ce qui est affiché, sans perdre les réglages.
@@ -569,6 +583,7 @@ const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
   ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
   ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],
+  ['nba', 'Sans un coéquipier', 'Sur la fiche d\'un joueur NBA ou NHL, dans Comparer : ses stats quand une star de son équipe est absente.'],
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
   ['paris', 'Partager un pari', 'Depuis ton ticket ou un pari enregistré : le lien rouvre le même ticket.'],
   ['nba', 'En hausse ce soir', 'Les joueurs attendus loin de leur moyenne, et pourquoi.'],
@@ -758,7 +773,7 @@ function scopeView() {
   const quick = sport().quickSeasons(S.seasons);
   const others = S.seasons.filter((y) => !quick.includes(y));
   const old = others.includes(Number(S.period));
-  const worn = [...sport().filters.map((f) => f.key), 'opp'].filter(active);
+  const worn = [...sport().filters.map((f) => f.key), 'opp', 'mate'].filter(active);
   return h('div', { class: 'scope' },
     seg('Période', [...quick.map((y) => [String(y), sport().seasonName(y)]), ['last10', '10 derniers'], ['last20', '20 derniers']], S.period, (v) => setPeriod(v), 'periods'),
     h('div', { class: others.length ? 'two' : '' },
@@ -881,15 +896,20 @@ function splitsView() {
   groups.push({ key: 'opp', label: 'Adversaire', rows: [...met.values()].sort((a, b) => (b[0] === nx) - (a[0] === nx) || b[2].length - a[2].length).slice(0, 6) });
   const useful = groups.map((g) => ({ ...g, rows: g.rows.filter(([, , l]) => l.length) })).filter((g) => g.rows.length > 1);
   if (!useful.length) return null;
-  const now = useful.find((g) => g.key === S.split) || useful.find((g) => g.key === 'venue') || useful[0];
+  const squad = sport().mates && S.player.active && S.player.team && S.player.kind !== 'G' && S.games.length > 0;
+  if (squad) useful.splice(useful.findIndex((g) => g.key === 'venue') + 1, 0, { key: 'mate', label: 'Sans un coéquipier', rows: (S.mates?.list || []).map((x) => [x.id, `Sans ${x.name}`, pool('mate').filter((g) => x.off.includes(g.id)), x]).filter(([, , l]) => l.length) });
+  const now = useful.find((g) => g.key === S.split) || useful.find((g) => g.key === 'venue') || useful[0], alone = now.key === 'mate';
+  if (alone && !S.busy) queueMicrotask(() => { if (S.player && !S.mates?.error) loadMates(); });
+  const about = (l, x) => bits([x.out && `${x.out} en ce moment`, !st.fixed && `${average(l, st.get)} en moyenne`, !st.fixed && pool('mate').some((g) => x.on.includes(g.id)) && `${average(pool('mate').filter((g) => x.on.includes(g.id)), st.get)} avec lui`]);
   return h('section', { class: 'card splits' }, h('h2', null, 'Comparer'),
-    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Comparer par', 'data-rail': 'splits' }, useful.map((g) => h('button', { type: 'button', class: 'chip', 'data-k': `split-${g.key}`, 'aria-pressed': String(g === now), onclick: update(() => { S.split = g.key; }) }, g.label))),
-    h('div', { class: 'rows' }, now.rows.map(([v, t, l]) => {
+    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Comparer par', 'data-rail': 'splits' }, useful.map((g) => h('button', { type: 'button', class: 'chip', 'data-k': `split-${g.key}`, 'aria-pressed': String(g === now), onclick: update(() => { S.split = g.key; if (S.mates?.error) S.mates = null; }) }, g.label))),
+    alone && !now.rows.length && h('p', { class: 'empty' }, S.mates?.error ? 'Les coéquipiers n\'ont pas pu être chargés, touche à nouveau « Sans un coéquipier ».' : S.mates?.list ? 'Aucun de ses principaux coéquipiers n\'a manqué plusieurs matchs sur cette période.' : 'Recherche des matchs manqués par ses coéquipiers…'),
+    h('div', { class: 'rows' }, now.rows.map(([v, t, l, x]) => {
       const hits = l.filter(passes).length, rate = Math.round((hits / l.length) * 100), on = S.filters[now.key] === v;
       return h('button', { type: 'button', class: 'cmp', 'data-k': `cmp-${v}`, 'aria-pressed': String(on), onclick: update(() => { S.filters = { ...S.filters, [now.key]: on ? 'all' : v }; S.showAll = false; }) },
-        h('span', { class: 'c-name' }, t), h('span', { class: 'c-hits' }, `${hits}/${l.length}`), h('b', { class: 'num' }, `${rate} %`), track(rate));
+        h('span', { class: 'c-name' }, t), h('span', { class: 'c-hits' }, `${hits}/${l.length}`), h('b', { class: 'num' }, `${rate} %`), x && h('small', { class: 'c-more' }, about(l, x)), track(rate));
     })),
-    h('p', { class: 'note' }, 'Touche une ligne pour ne garder que ces matchs.'));
+    now.rows.length > 0 && h('p', { class: 'note' }, alone ? 'Les matchs qu\'un coéquipier a manqués alors qu\'il était dans l\'équipe ; ceux qui sont absents en ce moment passent en premier. Touche une ligne pour ne garder que ces matchs.' : 'Touche une ligne pour ne garder que ces matchs.'));
 }
 
 function meansView() {

@@ -47,7 +47,7 @@ async function searchPlayers(name, signal) {
 // de match depuis ce matin, donc une copie du jour suffit.
 const cache = new Map();
 function loadSeason(id, season, calme = false) {
-  const k = `${id}/${season || 'latest'}`, name = `${key}-log1-${id}-${season || 'latest'}`;
+  const k = `${id}/${season || 'latest'}`, name = `${key}-log2-${id}-${season || 'latest'}`;
   const good = (at) => Date.now() - at < (season && season < CURRENT ? 12e8 : 12e5) || (calme && codeOf(at) === dayCode());
   const hit = cache.get(k);
   if (hit && good(hit.at)) return hit.p;
@@ -106,7 +106,7 @@ function parseLog(data) {
         if (!line) continue; // pas entré en jeu
         const home = ev.atVs !== '@';
         games.push({
-          id: row.eventId, date: new Date(ev.gameDate), season, playoff, home,
+          id: row.eventId, date: new Date(ev.gameDate), season, playoff, home, us: ev.homeTeamId === ev.opponent?.id ? ev.awayTeamId : ev.homeTeamId,
           opp: ev.opponent?.abbreviation || '?', oppName: ev.opponent?.displayName || ev.opponent?.abbreviation || '?',
           win: ev.gameResult === 'W', tie: ev.gameResult === 'T',
           score: home ? `${ev.homeTeamScore}-${ev.awayTeamScore}` : `${ev.awayTeamScore}-${ev.homeTeamScore}`, ...line,
@@ -917,6 +917,21 @@ SPORTS[key] = {
   squads: T.squads,
   team: T.openId,
   games: (id, y) => loadSeason(id, y).then((log) => log.games),
+  // Les principaux coéquipiers, et pour chacun les matchs du joueur qu'il a manqués alors qu'il était dans l'équipe (off) ou joués avec lui (on).
+  async mates(p, games) {
+    const team = (await book()).find((t) => t.id === p.team), years = [...new Set(games.map((g) => g.season))];
+    const list = (await teamOf(team)).filter((x) => x.id !== p.id && x.kind !== 'G').slice(0, 8);
+    const logs = await Promise.allSettled(list.map((x) => Promise.all(years.map((y) => loadSeason(x.id, y)))));
+    if (logs.every((l) => l.status === 'rejected')) throw logs[0]?.reason || new Error('effectif vide');
+    return list.map(({ id, name, out }, i) => {
+      const log = (logs[i].value || []).flatMap((l) => l.games).sort((a, b) => a.date - b.date), off = [], on = [];
+      for (const g of games) {
+        const same = log.find((x) => x.id === g.id), before = log.findLast((x) => x.date < g.date), after = log.find((x) => x.date > g.date);
+        if (same) { if (same.us === g.us) on.push(g.id); } else if ((before || after)?.us === g.us) off.push(g.id);
+      }
+      return { id, name, out, off, on };
+    }).filter((x) => x.off.length > (x.out ? 0 : 1)).sort((a, b) => Boolean(b.out) - Boolean(a.out) || b.off.length - a.off.length); // un seul match ne dit rien
+  },
 
   async open(id) {
     const [info, latest] = await Promise.all([getJSON(`${ATHLETES}/${id}`), loadLatest(id)]);
