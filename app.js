@@ -328,7 +328,7 @@ function build(el, props, kids) {
     else if (k === 'value') el.value = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  el.append(...kids.flat(2).filter((c) => c != null && c !== false));
+  el.append(...kids.flat(2).filter((c) => c != null && c !== false).map((c) => (typeof c === 'string' ? c.replace(/ (?=[:;?!%€»])/g, '\u00a0').replace(/« /g, '«\u00a0') : c))); // jamais de « : » ou de « % » seul en début de ligne
   return el;
 }
 const h = (tag, props, ...kids) => build(document.createElement(tag), props, kids);
@@ -1100,7 +1100,8 @@ function openSheet(title, view, { tall = false, kind = '', keep = false } = {}) 
   $('sheet-title').textContent = title;
   $('sheet-back').hidden = !sheetBack;
   $('sheet-body').replaceChildren();
-  sheet.classList.remove('scrolled');
+  sheet.classList.remove('scrolled', 'stuck');
+  spot = '';
   swap($('sheet-body'), view());
   sheet.style.transform = '';
   leaving?.cancel();
@@ -1125,7 +1126,43 @@ sheet.addEventListener('close', () => { if (!sheet.open) { sheetView = null; she
   const r = d.getBoundingClientRect();
   if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) { if (d === sheet) dismiss(); else d.close(); }
 }));
-$('sheet-body').addEventListener('scroll', (e) => sheet.classList.toggle('scrolled', e.target.scrollTop > 110), { passive: true });
+$('sheet-body').addEventListener('scroll', (e) => { sheet.classList.toggle('scrolled', e.target.scrollTop > 110); spy(); }, { passive: true });
+
+/* Longue fiche : une barre qui reste en haut mène droit à chaque partie, et dit où on en est. */
+const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
+  'Profils qui devraient ressortir': 'Profils', 'Face à face': 'Duel', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
+let spot = '', aim = ''; // la partie affichée, celle qu'on vient de toucher
+for (const how of ['pointerdown', 'wheel']) $('sheet-body').addEventListener(how, () => { aim = ''; }, { passive: true });
+function jumps(parts) {
+  const names = parts.flatMap((el) => {
+    const title = el.querySelector?.(':scope > h2, :scope > .line > h2')?.textContent.replaceAll('\u00a0', ' ');
+    if (!title) return [];
+    el.dataset.jump = SHORT[title] || title;
+    return el.dataset.jump;
+  });
+  if (names.length < 4) return null;
+  if (!names.includes(spot)) spot = names[0];
+  return h('nav', { class: 'jumps', 'data-k': 'jumps', 'aria-label': 'Aller à' }, h('div', { class: 'scrollx', 'data-rail': 'jumps' },
+    names.map((name) => h('button', { type: 'button', class: 'chip', 'data-k': `j-${name}`, 'aria-current': name === spot ? 'true' : null, onclick: () => jump(name) }, name))));
+}
+const partOf = (name) => [...$('sheet-body').children].find((el) => el.dataset.jump === name);
+function jump(name) {
+  const body = $('sheet-body'), bar = body.querySelector('.jumps'), part = partOf(name);
+  aim = name;
+  if (part) body.scrollTo({ top: body.scrollTop + part.getBoundingClientRect().top - grab.getBoundingClientRect().bottom - bar.offsetHeight - 4, behavior: calm.matches ? 'instant' : 'smooth' });
+  spy(); // déjà tout en bas : rien ne défile
+}
+function spy() {
+  const body = $('sheet-body'), bar = body.querySelector('.jumps');
+  if (!bar) return;
+  const { top, bottom } = bar.getBoundingClientRect(), all = [...body.children].filter((el) => el.dataset.jump);
+  sheet.classList.toggle('stuck', top <= grab.getBoundingClientRect().bottom + 1);
+  const name = (body.scrollTop + body.clientHeight > body.scrollHeight - 4 ? partOf(aim) || all.at(-1) : all.findLast((el) => el.getBoundingClientRect().top < bottom + 60) || all[0])?.dataset.jump;
+  if (!name || name === spot) return;
+  spot = name;
+  const rail = bar.firstElementChild;
+  for (const b of rail.children) { if (b.dataset.k === `j-${name}`) { b.setAttribute('aria-current', 'true'); rail.scrollTo({ left: b.offsetLeft - (rail.clientWidth - b.offsetWidth) / 2, behavior: calm.matches ? 'instant' : 'smooth' }); } else b.removeAttribute('aria-current'); }
+}
 $('sheet-ok').addEventListener('click', dismiss);
 sheet.addEventListener('cancel', (e) => { e.preventDefault(); dismiss(); }); // touche Échap
 $('sheet-back').addEventListener('click', () => {

@@ -649,7 +649,7 @@ function openGame(from, back = null, keep = false) {
     const g = fresh(), box = began(g) ? watch(g.id) : {}, r = box.value?.state === 'pre' ? null : box.value; // le score arrive parfois avant les stats
     $('sheet-title').textContent = r ? `${g.away.name} ${r.away} - ${r.home} ${g.home.name}` : matchName(g);
     const tabs = seg('Voir', [...(began(g) ? [['match', 'Match']] : [['analyse', 'Analyse']]), [g.away.id, g.away.name], [g.home.id, g.home.name], ...(began(g) ? [['analyse', 'Analyse']] : [])], shownTab, (v) => { shownTab = v; redraw(); const body = $('sheet-body'); body.scrollTop = Math.min(body.scrollTop, 150); }, 'small');
-    const page = (...parts) => [board(g, r, Boolean(r && box.error)), tabs, ...parts.flat(2)];
+    const page = (...parts) => { const list = parts.flat(2).filter(Boolean); return [board(g, r, Boolean(r && box.error)), tabs, jumps(list), ...list]; };
     if (shownTab === 'match') return page(PARIS.on(g.id), r ? liveTab(g, r, open) : box.value ? h('p', { class: 'empty' }, 'Le match commence, les stats arrivent.') : box.error ? h('p', { class: 'empty' }, 'Le direct n\'a pas pu être chargé, nouvel essai dans un instant.') : [180, 200, 260].map((px) => h('div', { class: 'ghost', style: `height:${px}px` })));
     if (shownTab === 'analyse') return page(analysis(g, open));
     const team = [g.away, g.home].find((t) => t.id === shownTab);
