@@ -262,10 +262,12 @@ const PARIS = (() => {
     if (all) for (const gid of new Set(open.map((l) => l.gid))) all *= lift(open.filter((l) => l.gid === gid));
     return { going, p: all && Math.min(all, ...open.map((l) => l.p)) };
   }
+  // À suivre : les paris en cours, et les combinés déjà perdus dont une ligne attend encore son résultat (trois jours au plus).
+  const due = (b) => status(b) === 'open' || (!b.force && status(b) === 'lost' && b.legs.some((l) => l.gid && !l.res && Date.now() - l.date < 2592e5));
   // Va chercher les matchs des paris en cours, quatre à la fois ; vrai si un résultat vient d'être enregistré.
   function refresh() {
     let busy = 0;
-    for (const [gid, key] of new Map(bets().filter((b) => status(b) === 'open').flatMap((b) => b.legs.filter((l) => l.gid && !l.res && l.date < Date.now() + (SPORTS[l.s].early || 0)).map((l) => [l.gid, l.s])))) {
+    for (const [gid, key] of new Map(bets().filter(due).flatMap((b) => b.legs.filter((l) => l.gid && !l.res && l.date < Date.now() + (SPORTS[l.s].early || 0)).map((l) => [l.gid, l.s])))) {
       if (busy < 4 && SPORTS[key].watch(gid).busy) busy += 1;
     }
     return settle();
@@ -274,9 +276,9 @@ const PARIS = (() => {
     const ended = [];
     let changed = false;
     const after = bets().map((b) => {
-      if (status(b) !== 'open') return b;
+      if (!due(b)) return b;
       const next = { ...b, legs: b.legs.map((l) => { const f = l.res ? null : follow(l); if (!f?.done) return l; changed = true; return { ...l, res: { v: f.v ?? null, ok: f.ok ?? null, note: f.note || '' } }; }) };
-      if (status(next) === 'open') return next;
+      if (status(b) !== 'open' || status(next) === 'open') return next;
       next.unseen = true; // gardé en vue sur l'accueil jusqu'à la prochaine visite de « Mes paris »
       ended.push(next);
       return next;
