@@ -206,7 +206,7 @@ const PARIS = (() => {
   const bets = () => store.get('paris', []);
   const saveBets = (list) => store.set('paris', list);
   function add(bet) {
-    saveBets([{ id: `${Date.now()}`, at: Date.now(), force: null, ...bet }, ...bets()]);
+    if (!saveBets([{ id: `${Date.now()}`, at: Date.now(), force: null, ...bet }, ...bets()])) { toast('Pari non enregistré : la mémoire du navigateur est pleine ou bloquée'); return; }
     navigator.storage?.persist?.().catch(() => {});
     toast('Pari enregistré', 'Voir', () => goTab('paris'));
   }
@@ -233,6 +233,7 @@ const PARIS = (() => {
     if (r.state === 'off') return { note: r.note };
     if (blind(l) && (r.state !== 'post' || r.players[l.id])) return r.state === 'post' ? { note: 'Match terminé, à toi de dire si c\'est passé', wait: true } : { note: r.note }; // pas de relevé en direct
     const line = r.players[l.id], done = r.state === 'post', live = !done;
+    if (l.t === 'p' && done && Object.keys(r.players).length < (SPORTS[l.s].least || 0)) return { note: 'Terminé, stats pas encore publiées' }; // sinon le joueur passerait pour absent
     if (l.t === 'w') { // rien n'est sûr avant la fin : une avance se perd
       const v = l.who === 'home' ? r.home - r.away : r.away - r.home, ok = done ? v >= l.n : undefined;
       return { v, ok, done, live, note: r.note, p: live ? SPORTS[l.s].chanceNow(l, r) : null };
@@ -262,22 +263,31 @@ const PARIS = (() => {
     if (all) for (const gid of new Set(open.map((l) => l.gid))) all *= lift(open.filter((l) => l.gid === gid));
     return { going, p: all && Math.min(all, ...open.map((l) => l.p)) };
   }
-  // À suivre : les paris en cours, et les combinés déjà perdus dont une ligne attend encore son résultat (trois jours au plus).
-  const due = (b) => status(b) === 'open' || (!b.force && status(b) === 'lost' && b.legs.some((l) => l.gid && !l.res && Date.now() - l.date < 2592e5));
+  // La ligue corrige parfois une stat après le match (une passe donnée à un autre) : une heure plus tard ou plus, on relit une fois.
+  const again = (l) => Boolean(l.gid && l.res?.at && Date.now() - l.res.at > 36e5);
+  const reread = (l) => again(l) && SPORTS[l.s].readAt(l.gid) > l.res.at + 36e5;
+  // À suivre : les paris en cours, ceux à relire, et les combinés déjà perdus dont une ligne attend encore son résultat (trois jours au plus).
+  const due = (b) => status(b) === 'open' || b.legs.some(again) || (!b.force && status(b) === 'lost' && b.legs.some((l) => l.gid && !l.res && Date.now() - l.date < 2592e5));
   // Va chercher les matchs des paris en cours, quatre à la fois ; vrai si un résultat vient d'être enregistré.
   function refresh() {
     let busy = 0;
-    for (const [gid, key] of new Map(bets().filter(due).flatMap((b) => b.legs.filter((l) => l.gid && !l.res && l.date < Date.now() + (SPORTS[l.s].early || 0)).map((l) => [l.gid, l.s])))) {
+    for (const [gid, key] of new Map(bets().filter(due).flatMap((b) => b.legs.filter((l) => l.gid && (l.res ? again(l) : l.date < Date.now() + (SPORTS[l.s].early || 0))).map((l) => [l.gid, l.s])))) {
       if (busy < 4 && SPORTS[key].watch(gid).busy) busy += 1;
     }
     return settle();
   }
   function settle() {
-    const ended = [];
+    const ended = [], fixed = [];
     let changed = false;
     const after = bets().map((b) => {
       if (!due(b)) return b;
-      const next = { ...b, legs: b.legs.map((l) => { const f = l.res ? null : follow(l); if (!f?.done) return l; changed = true; return { ...l, res: { v: f.v ?? null, ok: f.ok ?? null, note: f.note || '' } }; }) };
+      const next = { ...b, legs: b.legs.map((l) => {
+        const f = l.res && !reread(l) ? null : follow({ ...l, res: null });
+        if (!f?.done) return l;
+        changed = true;
+        return { ...l, res: { v: f.v ?? null, ok: f.ok ?? null, note: f.note || '', ...(!l.res && SPORTS[l.s].readAt && { at: Date.now() }) } };
+      }) };
+      if (DONE.includes(status(b)) && status(next) !== status(b)) fixed.push(Object.assign(next, { unseen: true }));
       if (status(b) !== 'open' || status(next) === 'open') return next;
       next.unseen = true; // gardé en vue sur l'accueil jusqu'à la prochaine visite de « Mes paris »
       ended.push(next);
@@ -285,6 +295,7 @@ const PARIS = (() => {
     });
     if (!changed) return false;
     saveBets(after);
+    if (fixed.length) toast(`Stat corrigée après le match, ${WORDS[status(fixed[0])].toLowerCase()} : ${nameOf(fixed[0])}`, 'Voir', () => goTab('paris'));
     if (ended.length) {
       const sum = ended.reduce((a, b) => a + gain(b), 0), one = ended[0];
       const text = ended.length > 1 ? `${ended.length} paris terminés : ${euro(sum, true)}` : `${{ won: 'Gagné', lost: 'Perdu', void: 'Remboursé', fix: 'À corriger' }[status(one)]} : ${nameOf(one)}${sum ? `, ${euro(sum, true)}` : ''}`;

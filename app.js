@@ -86,14 +86,14 @@ const stat = () => stats()[S.bet.stat];
 
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }, // faux : stockage plein ou indisponible
 };
 // Les grosses données (matchs des joueurs, classements) restent sur l'appareil : l'appli se rouvre sans tout retélécharger.
 // Tout est effacé d'un coup deux fois par mois, pour ne jamais grossir sans fin.
 const disk = {
   open() {
     this.box ||= (async () => {
-      if (Date.now() - store.get('disque', 0) > 1296e6) { await caches.delete('cotecote-donnees'); store.set('disque', Date.now()); }
+      if (navigator.onLine && Date.now() - store.get('disque', 0) > 1296e6) { await caches.delete('cotecote-donnees'); store.set('disque', Date.now()); }
       return caches.open('cotecote-donnees');
     })();
     return this.box;
@@ -173,14 +173,25 @@ function streak(list, pass) {
 const streakText = (st, { run, good }, more = '') => `${run}${more} ${(st.words || ['réussi', 'raté'])[good ? 0 : 1]}${run > 1 ? 's' : ''}`;
 
 /* ---------- Adresse et navigation ---------- */
+// Safari refuse au-delà de 100 changements d'adresse en 30 s : on n'écrit que si elle change, et une seule fois quand un réglage défile.
+let late = null, lateAt = 0;
+function flushHash() {
+  clearTimeout(lateAt);
+  if (late) { try { history.replaceState(history.state, '', late); } catch { /* aperçu intégré : l'adresse n'est pas modifiable */ } }
+  late = null;
+}
 function writeHash() {
   const q = new URLSearchParams({ s: S.player ? S.sport : S.root });
   if (S.player) Object.entries({ j: S.player.id, stat: S.bet.stat, n: S.bet.n, sens: S.bet.dir, p: S.period || '' }).forEach(([k, v]) => q.set(k, v));
-  try {
-    if (S.push) history.pushState({ from: S.root }, '', `#${q}`);
-    else history.replaceState(history.state, '', `#${q}`);
-  } catch { /* aperçu intégré : l'adresse n'est pas modifiable */ }
-  S.push = false;
+  if (S.push) {
+    S.push = false;
+    flushHash();
+    try { history.pushState({ from: S.root }, '', `#${q}`); } catch { /* idem */ }
+    return;
+  }
+  clearTimeout(lateAt);
+  late = location.hash === `#${q}` ? null : `#${q}`;
+  if (late) lateAt = setTimeout(flushHash, 200);
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -862,8 +873,9 @@ function resultView(list) {
       fact('Série max', String(best))));
 }
 
+let counting = 0; // une nouvelle animation arrête la précédente, qui réécrirait sinon l'ancien résultat
 function animateResult() {
-  const box = main.querySelector('.result');
+  const box = main.querySelector('.result'), mine = ++counting;
   if (!box || S.busy) return;
   const nums = [...box.querySelectorAll('[data-to]')];
   const to = nums.map((el) => Number(el.dataset.to));
@@ -875,13 +887,13 @@ function animateResult() {
   const arc = (rate) => ({ strokeDasharray: `${(RING * rate) / 100} ${RING}` });
   box.querySelector('.r-ok')?.animate([arc(start[0]), arc(to[0])], { duration: time, easing: 'cubic-bezier(.2, .8, .2, 1)' });
   const t0 = performance.now();
-  const write = (x) => nums.forEach((el, i) => { el.textContent = String(Math.round(start[i] + (to[i] - start[i]) * (1 - (1 - x) ** 3))); });
+  const write = (x) => mine === counting && nums.forEach((el, i) => { el.textContent = String(Math.round(start[i] + (to[i] - start[i]) * (1 - (1 - x) ** 3))); });
   const frame = (t) => { const x = Math.min(1, Math.max(0, (t - t0) / time)); write(x); if (x < 1) requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
   setTimeout(() => write(1), time + 80); // chiffre juste même si l'animation est coupée
 }
 
-const share = (hits, total, rate) => sendOut(`${S.player.name}, ${betName()} : ${hits}/${total} (${rate} %), ${[periodName(), ...filterNames()].join(', ')}`, location.href);
+const share = (hits, total, rate) => { flushHash(); sendOut(`${S.player.name}, ${betName()} : ${hits}/${total} (${rate} %), ${[periodName(), ...filterNames()].join(', ')}`, location.href); };
 async function sendOut(text, url) {
   try {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'CoteCote', text, url });
@@ -970,7 +982,7 @@ function knobView() {
   };
   const knob = h('button', { type: 'button', class: 'knob num', 'data-k': 'knob', role: 'slider', 'aria-label': 'Seuil', 'aria-orientation': 'vertical', 'aria-valuemin': 0, 'aria-valuemax': MAX_N,
     onkeydown: (e) => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); setN(S.bet.n + by); } },
-    onpointerdown: (e) => { held = { ...chart }; knob.setPointerCapture(e.pointerId); knob.classList.add('held'); hideTip(); },
+    onpointerdown: (e) => { held = { ...chart }; counting += 1; knob.setPointerCapture(e.pointerId); knob.classList.add('held'); hideTip(); },
     onpointermove: slide, onpointerup: drop, onpointercancel: drop });
   return knob;
 }
@@ -1133,7 +1145,7 @@ function careerView() {
   const item = (x) => h(x.y ? 'button' : 'div', { class: `item season ${x.y ? '' : 'total'}`, type: x.y ? 'button' : null, onclick: x.y ? open(x.y) : () => {} },
     h('b', null, x.y ? sport().seasonName(x.y) : 'Total'), track(x.rate), h('span', { class: 'rate' }, x.n ? `${x.rate} %` : ''), h('span', { class: 'val' }, score(x)));
   return h('section', { class: 'body', 'aria-label': 'Saison par saison' },
-    c.failed > 0 && done === c.total && h('div', { class: 'card empty' }, `${c.failed} saison(s) n'ont pas pu être chargées, le total est incomplet.`, h('button', { type: 'button', class: 'primary', onclick: () => { S.career = null; loadCareer(); render(); } }, 'Réessayer')),
+    c.failed > 0 && done === c.total && h('div', { class: 'card empty' }, `${c.failed > 1 ? `${c.failed} saisons n'ont pas pu être chargées` : 'Une saison n\'a pas pu être chargée'}, le total est incomplet.`, h('button', { type: 'button', class: 'primary', onclick: () => { S.career = null; loadCareer(); render(); } }, 'Réessayer')),
     done < c.total && h('p', { class: 'note', role: 'status' }, `Chargement ${done}/${c.total}`),
     seasons.length > 0 && (wide.matches
       ? h('div', { class: 'tablebox' }, h('table', null, h('thead', null, h('tr', null, th('Saison', true), th('Matchs'), th('Réussis'), th('Taux', true), cols.map(([t]) => th(t)))), h('tbody', null, total && line(total), seasons.map(line))))
@@ -1328,6 +1340,8 @@ async function lookup(keys, parsed) {
 input.addEventListener('input', () => {
   clearTimeout(timer);
   abort?.abort();
+  options = []; // « Entrée » ne doit pas ouvrir un joueur de la liste d'avant
+  picked = -1;
   const raw = input.value;
   if (!raw.trim()) { showRecents(); return; }
   const parsed = Object.fromEntries(Object.keys(SPORTS).map((key) => [key, parseQuery(raw, key)]));
@@ -1345,8 +1359,9 @@ input.addEventListener('input', () => {
 input.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown') { e.preventDefault(); highlight(picked + 1); }
   if (e.key === 'ArrowUp') { e.preventDefault(); highlight(picked < 0 ? -1 : picked - 1); }
-  if (e.key === 'Enter') { e.preventDefault(); options[Math.max(0, picked)]?.run(); }
+  if (e.key === 'Enter') { e.preventDefault(); const hit = options[picked < 0 && input.value.trim() ? 0 : picked]; if (hit) hit.run(); else input.blur(); }
 });
+results.addEventListener('touchmove', () => { if (document.activeElement === input) input.blur(); }, { passive: true }); // faire défiler range le clavier
 
 /* ---------- Démarrage ---------- */
 $('back').addEventListener('click', goBack);
@@ -1384,7 +1399,7 @@ function fromHash() {
   openPlayer(id, { stat: chosen, n, dir: q.get('sens') === 'under' && !known[chosen].fixed ? 'under' : 'over' }, q.get('p'), recentsOf(asked).find((p) => p.id === id));
 }
 history.scrollRestoration = 'manual';
-addEventListener('popstate', (e) => { backAt = 0; if (e.hasUAVisualTransition) fromHash(); else move(S.player ? 'pop' : 'push', fromHash); });
+addEventListener('popstate', (e) => { backAt = 0; clearTimeout(lateAt); late = null; if (e.hasUAVisualTransition) fromHash(); else move(S.player ? 'pop' : 'push', fromHash); });
 darkMode.addEventListener('change', render);
 // Scores en direct tant que l'écran est ouvert.
 const tick = () => {

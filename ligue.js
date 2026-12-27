@@ -885,6 +885,7 @@ async function loadResult(gid) {
   return { ...r, ...C.read(data, r, sides, c.status) };
 }
 const peek = (gid) => stock.get(`${key}-direct-${gid}`)?.value;
+const readAt = (gid) => { const box = stock.get(`${key}-direct-${gid}`); return box && !box.error ? box.at : 0; };
 const watch = (gid, ttl = 25e3) => live(`${key}-direct-${gid}`, peek(gid)?.state === 'post' ? 36e5 : ttl, () => loadResult(gid));
 
 // Valeur pour laquelle un calcul croissant (test) redonne la chance annoncée.
@@ -1055,7 +1056,7 @@ SPORTS[key] = {
     return p ? { ...legFor(g, m, p, { stat: leg.k, n: leg.n, dir: leg.dir }), gone: absent(p) && goneText(p) } : null;
   },
   watch,
-  peek,
+  peek, readAt, least: 12, // moins de 12 joueurs sur la feuille finale : elle n'est pas complète
   started: (gid) => { const g = findGame(gid); return Boolean(g && began(g)); },
   stars: () => { const k = Object.keys(C.tops)[0]; return tops(k).value?.slice(0, 10).map((p) => ({ ...p, bet: C.topBet(k, p) })); },
   recentsAt: 6, // les matchs et les paris du jour passent avant « Vus récemment »
