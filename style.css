@@ -134,9 +134,9 @@ button.item:active, .item[aria-selected="true"] { background: var(--fill); }
 .rail { gap: 12px; scroll-snap-type: x proximity; }
 .rail > * { flex: none; scroll-snap-align: start; }
 .heads { gap: 2px; }
-.head { flex: none; width: 90px; display: grid; justify-items: center; gap: 6px; }
+.head { flex: none; width: 90px; display: grid; justify-items: center; align-content: start; gap: 6px; }
 .head .ava { --size: 62px; }
-.head span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; letter-spacing: -.03em; }
+.head span:last-child { max-width: 100%; line-height: 1.2; text-align: center; overflow-wrap: break-word; font-size: 13px; font-weight: 500; letter-spacing: -.03em; }
 .head:active, .game:active, .tile:active { transform: scale(.97); }
 .head, .game, .tile { transition: transform .2s var(--spring); }
 
@@ -293,7 +293,7 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 .f-card:active { transform: scale(.985); }
 .f-top { display: flex; align-items: center; gap: 12px; }
 .f-top .txt { flex: 1; min-width: 0; }
-.f-top b, .f-top small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-top b, .f-top small { display: block; line-height: 1.25; }
 .f-top b { font-weight: 600; }
 .f-top small { color: var(--ink-2); font-size: 14px; }
 .f-top .val { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
@@ -590,7 +590,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .pick-in:active { background: var(--fill); }
 .pick .txt, .leg .txt, .who .txt, .offer .txt, .tkt .txt { flex: 1; min-width: 0; }
 .pick .txt > *, .leg .txt > *, .who .txt > *, .tkt .txt > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick .txt > b:first-child, .leg .txt > b:first-child, .who .txt > b { font-weight: 500; }
+.pick .txt > b:first-child, .leg .txt > b:first-child, .who .txt > b { font-weight: 500; white-space: normal; line-height: 1.25; }
 .pick small, .leg small, .who small { font-size: 14px; color: var(--ink-2); }
 .pick .txt > small, .who .txt > small { white-space: normal; line-height: 1.3; }
 .x-bet { font-size: 15px; font-weight: 700; }

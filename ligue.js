@@ -155,7 +155,8 @@ const teamInk = (team) => {
 const clockNote = (status) => ({ STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé', STATUS_SUSPENDED: 'Interrompu' }[status.type.name] || C.clock(status));
 
 // La journée suit l'heure de New York et change à 4 h là-bas (10 h à Paris), une fois les matchs de la nuit finis.
-const codeOf = (ms) => new Date(ms - 144e5).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const NEW_YORK = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const codeOf = (ms) => NEW_YORK.format(ms - 144e5);
 const dayCode = (off = 0) => codeOf(Date.now() + off * 864e5);
 // Cote américaine (-125, +105) en probabilité, marge du bookmaker enlevée.
 const implied = (o) => { const v = Number(String(o ?? '').replace(/^even$/i, '100')); return v ? (v < 0 ? -v / (100 - v) : 100 / (100 + v)) : null; };
@@ -203,7 +204,9 @@ async function readDay(code) {
 }
 // Scores relus toutes les 25 s quand un match se joue ou va commencer, toutes les 5 min sinon.
 const TODAY = `${key}-jour`;
+let dayIs = dayCode();
 const day = () => {
+  if (dayIs !== dayCode()) { dayIs = dayCode(); stock.delete(TODAY); } // appli restée ouverte : la liste de la veille ne passe pas pour celle du jour
   const old = stock.get(TODAY)?.value;
   const hot = !old || old.some((g) => g.state === 'in' || (g.state === 'pre' && !g.note && g.date - Date.now() < 3e5));
   return live(TODAY, hot ? 25e3 : 3e5, () => loadDay());
