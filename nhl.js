@@ -361,6 +361,7 @@ return {
   // Lien de chaque stat avec l'écart de son équipe et avec le total du match, puis entre deux joueurs (557 matchs).
   pull: { g: [0.24, 0.22], a: [0.29, 0.28], pts: [0.37, 0.35], ppp: [0.18, 0.24], sog: [0.03, 0.05], sv: [0.15, 0] },
   split: [0.73, 0.68],
+  liveNote: 'Testé sur 110 matchs rejoués : 75 % annoncé, 75 % en vrai.',
   mixNote: 'Sur 296 matchs rejoués, les combinés annoncés à 33 % sont passés 38 fois sur 100.',
   mates: (a, b, same) => (same ? MATES : RIVALS)[[a, b].sort().join()],
   issueNote: 'D\'après la cote des bookmakers, prolongation et tirs au but compris. Sur les 557 matchs de la saison, les favoris annoncés à 61 % ont gagné 64 % du temps.',

@@ -252,11 +252,11 @@ function chanceNow(leg, r) {
   const extra = r.at < 2880 ? Math.max(0, 10 * f - 9) * (above(lead, wide, 0) - above(lead, wide, 1)) : 0;
   let c;
   if (leg.t === 'w') {
-    if (need === 1 && r.win != null) return leg.who === 'home' ? r.win : 1 - r.win; // ESPN recalcule cette chance à chaque action
     const start = solve(`w|${need}|${before}`, need - 60, need + 60, (x) => atLeast(x, GAP, need) < before), now = leg.who === 'home' ? r.home - r.away : r.away - r.home;
     const more = atLeast(OVERTIME * start, 5.5, need);
     c = atLeast((1 - 0.35 * left) * now + left * start, wide, need); // une avance prise tôt fond souvent (réglé sur 110 matchs rejoués)
     c += need > 1 ? extra * more : need < 0 ? -extra * (1 - more) : 0;
+    if (need === 1 && r.win != null) c = (c + (leg.who === 'home' ? r.win : 1 - r.win)) / 2; // vainqueur : moyenne avec le calcul d'ESPN, aussi juste, et cohérente avec les handicaps
   } else if (leg.t === 'g') {
     const [sd, live, more] = leg.who === 'both' ? [18, 16, 1.5] : [11.5, 10.2, 1];
     const center = solve(`${leg.who}|${need}|${before}`, need - 90, need + 90, (x) => above(x, sd, need) < before);
@@ -320,9 +320,10 @@ return {
   // Lien de chaque stat avec l'écart de son équipe et avec le total du match (458 matchs). Deux coéquipiers ne sont pas liés : ce que l'un prend, l'autre ne l'a pas.
   pull: { pts: [0.13, 0.16], reb: [0.09, -0.09], ast: [0.13, 0.12], tpm: [0.12, 0.1], stl: [0.03, 0], blk: [0.04, 0], pa: [0.16, 0.18], pr: [0.15, 0.1], pra: [0.17, 0.12], ra: [0.14, 0] },
   split: [0.62, 0.78],
+  liveNote: 'Testé sur 110 matchs rejoués : 75 % annoncé, 72 % en vrai.',
   mixNote: 'Sur 293 matchs rejoués, les combinés annoncés à 35 % sont passés 36 fois sur 100.',
   issueNote: 'D\'après la cote des bookmakers. Sur les 458 matchs de la saison, les favoris annoncés à 70 % ont gagné 68 % du temps.',
-  win: (g, r, state) => (state === 'pre' ? g.win && { home: g.win, text: 'Chance de gagner, selon les cotes' } : r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
+  win: (g, r, state) => (state === 'pre' ? g.win && { home: g.win, text: 'Chance de gagner, selon les cotes' } : state === 'in' && r && g.win ? { home: chanceNow({ t: 'w', who: 'home', n: 1, dir: 'over', p: g.win }, r), text: 'Chance de gagner, estimée' } : r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
   preview(g) {
     const top = g.spread < 0 ? g.home : g.away;
     return g.line && `${g.spread ? `${top.name} favori${several(top) ? 's' : ''} de ${signed(Math.abs(g.spread))} · ` : ''}${signed(g.line)} points attendus`;

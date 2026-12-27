@@ -553,6 +553,30 @@ function board(g, r, lost) {
     line && h('p', { class: 'bd-line' }, line));
 }
 
+// Total et handicap recalculés pendant le match, avec la cote juste : à comparer aux cotes en direct du bookmaker.
+function nowCard(g, r) {
+  if (r.state !== 'in' || !g.line || !g.win) return null;
+  const T = C.total, e = T.expected(g, null), who = choice.now || 'both', all = who === 'both', under = all && choice.dir === 'under', score = all ? r.home + r.away : who === 'home' ? r.home - r.away : r.away - r.home;
+  const at = (n) => { // chance d'avoir au moins n (total, ou écart pour l'équipe choisie)
+    const p = Math.min(0.9999, Math.max(1e-4, all ? T.over(e, 'both', n) : lead(e, g, who, n)));
+    return C.sport.chanceNow(all ? { t: 'g', who, n, dir: 'over', p } : { t: 'w', who, n, dir: 'over', p }, r);
+  };
+  const list = [], far = all ? 160 : 45;
+  for (let n = all ? score + 1 : score - far; n <= score + far; n += 1) {
+    if (!all && n === 0) continue; // jamais d'égalité à la fin : « au moins 0 » et « victoire » sont le même pari
+    const c = at(n);
+    if (c < 0.04) break;
+    if (c < 0.97) list.push({ n, c });
+  }
+  const best = [0.85, 0.75, 0.65, 0.5, 0.35, 0.25, 0.15].map((t) => [...list].sort((a, b) => Math.abs(a.c - t) - Math.abs(b.c - t))[0]), shown = list.filter((x) => best.includes(x) || (!all && x.n === 1));
+  const rung = ({ n, c }) => { const p = under ? 1 - c : c; return h('div', { class: 'rung still', 'data-k': `now-${n}` }, h('b', { class: 'num' }, all ? (under ? `${n - 1}−` : `${n}+`) : n === 1 ? 'Victoire' : PARIS.edge(n)), h('small', null, percent(p)), h('small', { class: 'odd' }, `cote ${cote(p)}`)); };
+  return h('section', { class: 'card stack', 'data-k': 'now' }, h('h2', null, 'Chances en direct'),
+    seg('Pari en direct', [['both', `Total ${T.word}`], ['away', g.away.name], ['home', g.home.name]], who, (v) => pick('now', v)()),
+    all && seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], choice.dir, (v) => pick('dir', v)()),
+    shown.length ? h('div', { class: 'scrollx ladder', 'data-rail': `now-${who}` }, shown.map(rung)) : h('p', { class: 'empty' }, 'Plus rien à jouer sur ce pari.'),
+    h('p', { class: 'note' }, `${all ? '' : 'Handicap de l\'équipe à la fin du match. '}La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. Le direct a un peu de retard, vérifie le score avant de miser. ${C.liveNote}`));
+}
+
 // Direct ou résultat : mes paris sur ce match, meilleurs joueurs, score par période, comparaison des équipes.
 const roster = (r, side) => Object.entries(r.players).filter(([, p]) => p.side === side).map(([id, p]) => ({ id, ...p }));
 const boxPerson = (g, p) => ({ id: p.id, name: p.name, color: g[p.side].color, photo: face(p.id), team: g[p.side].name });
@@ -567,6 +591,7 @@ function liveTab(g, r, open) {
         const one = (p, cls) => !p ? h('i') : h('button', { type: 'button', class: `top ${cls}`, 'aria-label': `${p.name}, ${p[k]} ${t.toLowerCase()}`, onclick: () => open(boxPerson(g, p), k, Math.max(1, C.stats[k].get(p))) }, avatar(boxPerson(g, p)), h('b', { class: 'num' }, String(p[k])), h('small', null, tail(p.name)));
         return h('div', null, one(a, 't-a'), h('span', null, t), one(b, 't-b'));
       }))),
+    nowCard(g, r),
     C.story?.(g, r, open),
     tipsCard(g, open),
     h('section', { class: 'card stack' }, h('h2', null, periods.title),
