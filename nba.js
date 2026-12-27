@@ -247,13 +247,17 @@ function read(data, r, sides, status) {
 // Mesuré sur 458 matchs, selon les minutes restantes et l'écart au score.
 const part = (x) => Math.min(1, Math.max(0, x));
 const rush = (minutes, gap) => (minutes <= 0 ? 0 : 2.4 * part((6 - minutes) / 4) * part((10 + 3 * minutes - gap) / 4) - 1.2 * part((10 - minutes) / 4) * part((gap - 16) / 6));
+// Chance d'aller en prolongation selon l'écart (0 à 6 points), à une minute de la fin puis à 20 secondes. Relevé sur 458 matchs : mené de deux
+// points, on égalise souvent ; mené d'un point, on gagne ou on perd.
+const TIE = [[0.2, 0.17, 0.19, 0.12, 0.05, 0.05, 0.03], [0.6, 0.09, 0.28, 0.1, 0.03, 0, 0]];
+const tied = (seconds, gap) => { const near = part((60 - seconds) / 40), at = (i) => TIE[i][gap] || 0; return part((300 - seconds) / 120) * ((1 - near) * at(0) + near * at(1)); };
 function chanceNow(leg, r) {
   if (leg.p == null || r?.state !== 'in') return null;
   const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
   const f = Math.min(1, r.at / 2880), left = r.at < 2880 ? 1 - f : ((300 - ((r.at - 2880) % 300)) % 300) / 2880 || (r.home === r.away ? OVERTIME : 0);
   // Une fin de match serrée peut partir en prolongation : 5 minutes de points en plus.
   const lead = (1 - 0.35 * left) * (r.home - r.away), wide = GAP * left ** 0.4 + 0.3;
-  const extra = r.at < 2880 ? Math.max(0, 10 * f - 9) * (above(lead, wide, 0) - above(lead, wide, 1)) : 0;
+  const extra = r.at < 2880 ? tied(2880 - r.at, Math.abs(r.home - r.away)) : 0;
   let c;
   if (leg.t === 'w') {
     const start = solve(`w|${need}|${before}`, need - 60, need + 60, (x) => atLeast(x, GAP, need) < before), now = leg.who === 'home' ? r.home - r.away : r.away - r.home;
@@ -270,18 +274,20 @@ function chanceNow(leg, r) {
   } else {
     if (!LINES[leg.k]) return null;
     const line = r.players[leg.id];
-    const reach = (k, goal, start) => {
+    const reach = (k, goal, start, time) => {
       const { typ } = LINES[k], v = line ? STATS[k].get(line) : 0;
       if (v >= goal) return 1;
-      if (line?.out || !left) return 0;
+      if (line?.out || !time) return 0;
       const m = solve(`${k}|${goal}|${start}`, 0.05, goal * 4 + 4, (x) => chance({ mean: x, spread: typ(x) }, goal) < start);
       const gap = Math.abs(r.home - r.away), rest = f > 0.5 ? 0.8 * Math.min(1, Math.max(0, gap - 10) / 15) * Math.min(1, (f - 0.5) / 0.375) : 0;
-      const mean = left * ((1 - 0.1 * f) * m + 0.1 * v) * (1 - rest);
+      const mean = time * ((1 - 0.1 * f) * m + 0.1 * v) * (1 - rest);
       return chance({ mean, spread: (mean * typ(m)) / m }, goal - v);
     };
     const { tens } = LINES[leg.k];
     if (tens && !leg.parts) return null;
-    c = tens ? together(TENS.map((k, i) => reach(k, 10, leg.parts[i])), need) : reach(leg.k, need, before);
+    const end = (time) => (tens ? together(TENS.map((k, i) => reach(k, 10, leg.parts[i], time)), need) : reach(leg.k, need, before, time));
+    c = end(left);
+    if (c < 1 && extra > 0.01) c += extra * (end(left + OVERTIME) - c); // les stats de la prolongation comptent aussi
   }
   return over ? c : 1 - c;
 }

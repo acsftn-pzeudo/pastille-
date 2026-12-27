@@ -305,17 +305,37 @@ const rush = (minutes, gap) => (gap === 1 ? 0.45 * part(minutes / 1.7) * part((2
 // l'équipe devant puis de celle derrière, à égalité et à 1, 2, 3, 4 buts d'écart. Mesuré sur 557 matchs, testé sur ceux qui n'ont pas servi au réglage.
 const LATE = [[1.5, [2.1, 19, 16.5, 3, 2.7], [2.1, 9.3, 7.3, 3, 2.7]], [2, [2.3, 9, 16, 4, 2.7], [2.3, 5, 3.5, 2.5, 2.7]], [3, [2.3, 3.7, 18.5, 8.5, 2.7], [2.3, 1.2, 3.1, 3, 2.7]],
   [5, [2.4, 1.6, 4.8, 5, 2.7], [2.4, 2.7, 5.2, 5.4, 2.7]], [20, Array(5).fill(2.7), Array(5).fill(2.7)], [60, Array(5).fill(3), Array(5).fill(3)]];
-function finish(x, minutes, gap, need) { // x : part des buts de l'équipe ; gap : son avance ; chance de finir avec au moins need
-  let p = new Map([[gap, 1]]);
+function unfold(x, minutes, gap) { // x : part des buts de l'équipe ; gap : son avance. p : chaque écart final, us : buts qu'elle marque encore
+  let p = new Map([[gap, 1]]), us = 0;
   for (let m = minutes; m > 1e-6;) {
     const step = Math.min(m, m > 6 ? 1 : 0.25), [, ahead, behind] = LATE.find(([end]) => m <= end + 1e-6), next = new Map(), put = (k, v) => next.set(k, (next.get(k) || 0) + v);
     for (const [d, v] of p) {
       const i = Math.min(4, Math.abs(d)), up = 1 - Math.exp((-(d < 0 ? behind : ahead)[i] * 2 * x * step) / 60), down = 1 - Math.exp((-(d > 0 ? behind : ahead)[i] * 2 * (1 - x) * step) / 60);
       put(d + 1, v * up); put(d - 1, v * down); put(d, v * (1 - up - down));
+      us += v * up;
     }
     p = next;
     m -= step;
   }
+  return { p, us, tie: p.get(0) || 0 };
+}
+/* Ce qu'il reste à venir pour un joueur, en part de son match habituel, selon le score. À égalité il y aura une prolongation ; devant d'un ou deux
+   buts, la cage d'en face se vide ; derrière, l'équipe tire davantage mais son propre gardien sort. Mesuré sur 557 matchs. */
+const ends = new Map();
+function rest(k, minutes, lead) {
+  const name = `${k}|${Math.round(4 * minutes)}|${lead}`;
+  if (ends.has(name)) return ends.get(name);
+  const { us, tie } = unfold(0.5, minutes, lead), t = minutes / 60;
+  const shots = (l) => ({ 0: 1, 1: 0.83, 2: 0.75, '-1': 1.05, '-2': 1.2 }[l] ?? (l > 0 ? 0.73 : 1.15));
+  const push = (l) => ({ '-1': 0.024, '-2': 0.018 }[l] || 0) * Math.min(1, minutes / 2); // gardien sorti : six joueurs en attaque
+  const v = k === 'sog' ? (shots(lead) * t + push(lead) + 0.06 * tie) * (lead > 0 ? 1 : 1.15) // les meilleurs tireurs jouent davantage quand il faut marquer
+    : k === 'sv' ? shots(-lead) * Math.max(0, t - ({ '-1': 0.025, '-2': 0.03, '-3': 0.02 }[lead] || 0)) + push(-lead) + 0.045 * tie
+      : ((us + 0.34 * tie) / 3) * (k !== 'g' && lead > 0 && lead < 4 ? 0.85 : 1); // un but en cage vide a moins de passes
+  ends.set(name, v);
+  return v;
+}
+function finish(x, minutes, gap, need) { // chance de finir avec au moins need
+  const { p } = unfold(x, minutes, gap);
   let c = 0;
   for (const [d, v] of p) c += d ? (d >= need ? v : 0) : ((1 >= need) + (-1 >= need)) * v / 2; // à égalité, la prolongation donne un but à l'un ou à l'autre
   return c;
@@ -351,7 +371,8 @@ function chanceNow(leg, r) {
     else if (line?.out) c = 0;
     else {
       const m = solve(`${leg.k}|${need}|${first}`, 0.01, need * 4 + 4, (x) => chance({ mean: x, spread: wide[leg.k]?.(x) ?? x }, need) < first);
-      const left = extra ? (span - ((r.at - 3600) % span)) / 7200 : 1 - f + (leg.k === 'sog' || leg.k === 'sv' ? 0.02 : 0.04) * early(f); // une part des matchs va en prolongation
+      const late = line && !extra ? part((f - 0.6) / 0.25) : 0, usual = extra ? (span - ((r.at - 3600) % span)) / 7200 : 1 - f + (leg.k === 'sog' || leg.k === 'sv' ? 0.02 : 0.04) * early(f); // une part des matchs va en prolongation
+      const left = late ? (1 - late) * usual + late * rest(leg.k, 60 * (1 - f), line.side === 'home' ? r.home - r.away : r.away - r.home) : usual;
       const mean = left * (leg.k === 'sv' ? (1 - 0.3 * f) * m + 0.3 * v : m);
       c = chance({ mean, spread: leg.k === 'sv' ? (1.7 - 0.3 * early(f)) * mean : wide[leg.k]?.(mean) ?? mean }, need - v);
     }
