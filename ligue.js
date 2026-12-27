@@ -317,6 +317,9 @@ const legOf = (g, p, k, n, dir, c) => ({
   p: c, u: c != null && p.games ? hitWeights(p, k, dir, c) : null,
 });
 
+// Un double-double garde ses trois morceaux, pour recalculer la chance pendant le match.
+const withParts = (leg, f) => (f?.parts ? { ...leg, parts: f.parts.map((x) => Math.round(1e3 * x) / 1e3) } : leg);
+
 // La série en cours la plus étonnante d'un joueur sur une stat : au moins 6 matchs d'affilée, et rare pour lui
 // (moins d'une chance sur sept, vu sa réussite de la saison à ce seuil).
 function streakOf(p, k, from, step) {
@@ -351,12 +354,14 @@ const moveLine = (l, open, late) => h('div', { class: 'pick' }, h('button', { ty
   h('span', { class: 'x-odds' }, h('b', { class: `num ${l.gap > 0 ? 'good' : 'bad'}` }, `${l.gap > 0 ? '+' : '−'}${Math.round(100 * Math.abs(l.gap))} %`))));
 const moveCard = (title, list, open, late, more, kind = '') => list.length > 0 && h('section', { 'data-k': title }, h('div', { class: 'line head-line' }, h('h2', null, title), more), h('div', { class: 'card' }, h('div', { class: `picks flush ${kind}` }, list.map((l) => moveLine(l, open, late)))));
 // Tous les paris intéressants d'un match : pour chaque joueur et chaque stat, le plus haut seuil à chaque niveau de risque.
-// C.solo : une stat trop rare pour ces niveaux (marquer un but), classée à part.
+// C.rare : les stats trop rares pour ces niveaux (marquer un but, double-double), classées à part ; C.solo : celle qui a sa place sur l'accueil.
+const kinds = () => [...new Set([...C.picks, ...Object.keys(C.rare)])];
 function picksOf(g, m) {
   const foes = [`@ ${g.home.name}`, `vs ${g.away.name}`];
-  return m.players.filter((p) => C.regular(p) && !absent(p)).flatMap((p) => C.picks.filter((k) => C.stats[k].get(p.games[0]) != null).flatMap((k) => {
+  return m.players.filter((p) => C.regular(p) && !absent(p)).flatMap((p) => kinds().filter((k) => C.stats[k].get(p.games[0]) != null).flatMap((k) => {
     const f = C.forecast(g, m, p, k), { step, from } = C.lines[k];
-    const pari = (level, n, c) => ({ level, ...legOf(g, p, k, n, 'over', c), hits: p.games.filter((x) => C.stats[k].get(x) >= n).length, played: p.games.length, out: p.out, foe: foes[p.side] });
+    const pari = (level, n, c) => ({ level, ...withParts(legOf(g, p, k, n, 'over', c), f), hits: p.games.filter((x) => C.stats[k].get(x) >= n).length, played: p.games.length, out: p.out, foe: foes[p.side] });
+    if (C.stats[k].fixed) return [pari('solo', from, C.chance(f, from))];
     const list = Object.keys(CEILING).map(Number).flatMap((level) => {
       let best = null;
       for (let n = from; n <= 80; n += step) { const c = C.chance(f, n); if (c < level) break; best = { n, c }; }
@@ -364,7 +369,7 @@ function picksOf(g, m) {
     });
     const run = streakOf(p, k, from, step);
     if (run) list.push({ ...pari('serie', run.n, C.chance(f, run.n)), run: run.run });
-    return k === C.solo ? [...list, pari('solo', from, C.chance(f, from))] : list;
+    return C.rare[k] ? [...list, pari('solo', from, C.chance(f, from))] : list;
   })).concat(movesOf(g, m));
 }
 // Même match, mêmes absents : inutile de tout recalculer à chaque affichage.
@@ -377,9 +382,9 @@ function picksNow(g, box) {
 const choice = { total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0 };
 const pick = (k, v) => () => { choice[k] = v; if (k !== 'shown') choice.shown = 0; redraw(); };
 // Le meilleur pari de chaque joueur, du plus probable au moins probable.
-function rankPicks(list, kind = choice.kind, level = kind === C.solo ? 'solo' : kind === 'serie' ? 'serie' : choice.level) {
+function rankPicks(list, kind = choice.kind, level = C.rare[kind] ? 'solo' : kind === 'serie' ? 'serie' : choice.level) {
   const seen = new Set();
-  return list.filter((l) => l.level === level && (kind === 'serie' ? l.p >= 0.5 : kind === 'all' || l.k === kind)).sort((a, b) => (kind === 'serie' && b.run - a.run) || b.p - a.p)
+  return list.filter((l) => l.level === level && (kind === 'serie' ? l.p >= 0.5 : level === 'solo' ? l.k === kind && l.p >= 0.08 : kind === 'all' || l.k === kind)).sort((a, b) => (kind === 'serie' && b.run - a.run) || b.p - a.p)
     .filter((l) => !seen.has(l.id) && seen.add(l.id));
 }
 
@@ -429,8 +434,8 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
     h('p', { class: 'note' }, note));
 }
 
-const riskSeg = () => (choice.kind === C.solo || choice.kind === 'serie' ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
-const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ['serie', 'Séries'], ...C.picks.map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
+const riskSeg = () => (C.rare[choice.kind] || choice.kind === 'serie' ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
+const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ['serie', 'Séries'], ...kinds().map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
 const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), sub.filter(Boolean).map((x) => x.replaceAll(' ', ' ').replace(/\u00a0(?=\d\d:\d\d$)/, ' ')).join(' · ')], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
 
 function oversCard(g, m, open) {
@@ -595,7 +600,7 @@ function dayPicks() {
   let busy = 0, failed = 0, changed = false;
   const lists = games.map((g) => {
     const old = saved[g.id], done = stock.get(`${key}-match-${g.id}`)?.value;
-    const known = !done && old && Date.now() - old.at < 216e5 ? old : null; // une visite d'il y a moins de 6 h : affichée tout de suite, puis mise à jour
+    const known = !done && old?.v === 2 && Date.now() - old.at < 216e5 ? old : null; // une visite d'il y a moins de 6 h : affichée tout de suite, puis mise à jour
     if (known) keepers[g.id] = known;
     if (known && Date.now() - known.at < FRESH) return known.list;
     if (busy >= 3 && !done) return known?.list || null; // trois matchs à la fois, pour ne pas saturer la connexion
@@ -606,7 +611,7 @@ function dayPicks() {
       return known?.list || [];
     }
     const list = picksNow(g, box);
-    if (!flips.size && box.at) { keepers[g.id] = { at: box.at, list: list.map(({ u, ...l }) => l) }; if (old?.at !== box.at) changed = true; }
+    if (!flips.size && box.at) { keepers[g.id] = { v: 2, at: box.at, list: list.map(({ u, ...l }) => l) }; if (old?.at !== box.at) changed = true; }
     return list;
   });
   if (changed) store.set(base.saved, savedPicks = keepers);
@@ -636,7 +641,7 @@ function soloSection() {
   if (!d || !d.games.length || d.done < d.games.length) return null;
   const top = rankPicks(d.list, C.solo).slice(0, 5);
   return top.length > 0 && h('section', { 'data-k': 'solo' }, h('div', { class: 'line head-line' }, h('h2', null, C.soloTitle), allLink(C.solo)),
-    h('div', { class: 'card stack' }, h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))), h('p', { class: 'note' }, C.soloNote)));
+    h('div', { class: 'card stack' }, h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))), h('p', { class: 'note' }, C.rare[C.solo])));
 }
 
 // Les joueurs du soir qui enchaînent, la plus longue série d'abord.
@@ -703,14 +708,15 @@ function openDay(top = null, kind = 'all') {
         lines.length ? h('div', { class: 'card' }, h('div', { class: 'picks flush' }, shown.map((l) => pickLine(l, open, pickSub(l))))) : h('p', { class: 'empty' }, 'Rien d\'assez probable avec ces réglages.'),
         lines.length > shown.length && h('button', { type: 'button', class: 'more', 'data-k': 'day-more', onclick: pick('shown', 999) }, `Afficher les ${lines.length} paris`),
         d.failed > 0 && h('p', { class: 'note' }, `${d.failed} match${d.failed > 1 ? 's n\'ont' : ' n\'a'} pas pu être analysé${d.failed > 1 ? 's' : ''}.`)]),
-      h('p', { class: 'note' }, choice.kind === C.solo ? C.soloNote : choice.kind === 'serie' ? `Au moins 6 matchs de suite, ce qui est rare pour ces joueurs. ${C.serieNote}` : C.claim)].filter(Boolean);
+      h('p', { class: 'note' }, C.rare[choice.kind] ? C.rare[choice.kind] : choice.kind === 'serie' ? `Au moins 6 matchs de suite, ce qui est rare pour ces joueurs. ${C.serieNote}` : C.claim)].filter(Boolean);
   }, { tall: true });
   if (top != null) $('sheet-body').scrollTop = top;
 }
 
 /* ---------- Pari sur le match du jour, depuis la fiche du joueur ou le ticket ---------- */
 function legFor(g, m, p, { stat, n, dir }) {
-  return legOf(g, p, stat, n, dir, C.lines[stat] && C.regular(p) ? chanceOf(C.forecast(g, m, p, stat), n, dir) : null);
+  const f = C.lines[stat] && C.regular(p) ? C.forecast(g, m, p, stat) : null;
+  return withParts(legOf(g, p, stat, n, dir, f && chanceOf(f, n, dir)), f);
 }
 // Le score et les stats d'un match, en direct ou terminé.
 async function loadResult(gid) {

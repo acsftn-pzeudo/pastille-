@@ -349,7 +349,7 @@ return {
 
   solo: 'g',
   soloTitle: 'Buteurs les plus probables',
-  soloNote: 'Marquer reste rare, même pour les meilleurs : en rejouant 63 jours de cette saison, les 5 premiers buteurs du jour marquaient 39 % du temps.',
+  rare: { g: 'Marquer reste rare, même pour les meilleurs : en rejouant 63 jours de cette saison, les 5 premiers buteurs du jour marquaient 39 % du temps.' },
   tops: { pts: ['offensive', 'points'], g: ['offensive', 'goals'], a: ['offensive', 'assists'], sog: ['offensive', 'shotsTotal'], sv: ['defensive', 'saves'], won: ['general', 'wins'] },
   topValue: (p) => String(p.value),
   topBet: (k, p) => ({ stat: k, n: k === 'won' ? 1 : Math.max(1, Math.floor(p.value / (p.games || 1))), dir: 'over' }),
