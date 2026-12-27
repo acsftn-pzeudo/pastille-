@@ -1,6 +1,6 @@
 'use strict';
 /* Partie commune : recherche, réglages, récap, graphique, tableaux.
-   Tout ce qui dépend du sport est dans l'objet SPORTS : ligue.js (nba.js, nhl.js) et tennis.js. */
+   Tout ce qui dépend du sport est dans l'objet SPORTS : ligue.js (nba.js, nhl.js, foot.js) et tennis.js. */
 
 const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’`]/g, "'").trim();
 const dec = (v) => v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -73,7 +73,7 @@ function parseQuery(raw, key) {
 
 /* ---------- État ---------- */
 const MAX_N = 400;
-const TABS = { suivis: 'Suivis', nba: 'Basket', nhl: 'Hockey', tennis: 'Tennis', paris: 'Paris' };
+const TABS = { suivis: 'Suivis', nba: 'Basket', nhl: 'Hockey', foot: 'Foot', tennis: 'Tennis', paris: 'Paris' };
 const S = {
   root: 'nba', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
   bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null, mates: null,
@@ -631,8 +631,12 @@ function setSky() {
 
 /* ---------- Nouveautés ----------
    Une carte sur l'accueil après une mise à jour, qui disparaît une fois ouverte. NEWS_AT : à augmenter quand la liste change. */
-const NEWS_AT = 3, FRESH = 5; // FRESH : combien d'entrées, en tête de liste, sont vraiment récentes
+const NEWS_AT = 4, FRESH = 4; // FRESH : combien d'entrées, en tête de liste, sont vraiment récentes
 const NEWS = [
+  ['foot', 'Le football arrive', 'Ligue 1, Premier League, Liga, Serie A, Bundesliga, coupes d\'Europe, équipes nationales et plus : les matchs du jour, le direct et les classements.'],
+  ['foot', 'Analyse d\'un match de foot', 'Victoire, nul, double chance, handicap, nombre de buts, les deux équipes marquent, score exact et corners. Avec la composition probable, puis l\'officielle une heure avant.'],
+  ['foot', 'Joueurs de foot', 'Buts, passes décisives, tirs, tirs cadrés, fautes, tacles, cartons : match par match en pastilles. Essaie « Mbappé 2 tirs cadrés » dans la recherche.'],
+  ['paris', 'Le foot dans ton ticket', 'Tes paris se suivent en direct et se règlent à la fin des 90 minutes, comme chez les bookmakers. Un combiné sur le même match tient compte des liens : un buteur et la victoire de son équipe vont souvent ensemble.'],
   ['nba', 'Pourquoi cette chance ?', 'Fiche d\'un joueur NBA ou NHL, sous la chance du soir : ce que le site attend de lui, et les raisons qui pèsent le plus.'],
   ['paris', 'Ticket plus pratique', 'Retirer un pari ou vider le ticket peut s\'annuler, et le pari le plus risqué d\'un combiné est indiqué.'],
   ['nba', 'Mi-temps, quart et tiers', 'Total, vainqueur et handicap se choisissent aussi sur la 1re mi-temps, le 1er quart-temps ou le 1er tiers-temps, avant et pendant le match. Et « mène à la mi-temps et gagne » se combine dans le ticket.'],
@@ -768,7 +772,7 @@ function heroView() {
     h('div', { class: 'h-face' }, photoOf(shown) && photo(photoOf(shown), true)),
     h('div', { class: 'h-text' },
       h('h1', { class: long > 11 ? 'xs' : long > 8 ? 's' : null }, words.length > 1 && h('span', null, words[0]), last),
-      h('p', null, p.team && p.info?.[0] && sport().team ? [h('button', { type: 'button', class: 'h-team', onclick: () => sport().team(p.team) }, p.info[0]), [' ', ...p.info.slice(1).filter(Boolean)].join(' · ').replace('  ', ' ')] : info), p.out && h('span', { class: 'tag' }, p.out)),
+      h('p', null, p.team && p.info?.[0] && sport().team ? bits([h('button', { type: 'button', class: 'h-team', onclick: () => sport().team(p.team) }, p.info[0]), ...p.info.slice(1)]) : info), p.out && h('span', { class: 'tag' }, p.out)),
     h('div', { class: 'slot' }, p.name ? nextView() : !S.error && sport().next && h('div', { class: 'next wait' })));
 }
 
@@ -783,7 +787,7 @@ function nextView() {
   const on = S.filters.opp === nx.opp;
   const level = sport().foe?.(nx.opp), what = level && sport().filters.find((f) => f.key === 'def').label.split(' ')[0].toLowerCase(); // défense, ou attaque pour un gardien
   return h(here ? 'button' : 'div', { type: here ? 'button' : null, class: 'next', 'data-k': 'next', 'aria-pressed': here ? String(on) : null, onclick: () => { if (here) { S.filters = { ...S.filters, opp: on ? 'all' : nx.opp }; render(); } } },
-    nx.badge || sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair num' : null }, nx.onair ? nx.score || 'En direct' : bits([`${dayWord(date)} ${hour(date)}`, level === 'top' ? `grosse ${what}` : level === 'low' && `${what} faible`]))),
+    nx.badge || sport().badge(nx, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair num' : null }, nx.onair ? nx.score || 'En direct' : bits([`${dayWord(date)} ${hour(date)}`, level === 'top' ? `grosse ${what}` : level === 'low' && `${what} faible`]))),
     met.length > 0 && h('span', { class: 'n-met' }, h('b', { class: 'num' }, `${met.filter(passes).length}/${met.length}`), h('small', null, nx.them || 'contre eux')));
 }
 
@@ -963,7 +967,7 @@ function splitsView() {
   });
   const met = new Map(), soon = sport().next?.(S.player), nx = soon?.opp, last = S.recent.at(-1);
   // Ce que sera le prochain match : la ligne qui lui ressemble porte une étiquette.
-  const like = soon && { venue: soon.home ? 'home' : 'away', opp: nx, def: sport().foe?.(nx), rest: last && soon.date - last.date < 36 * 36e5 ? 'no' : 'yes' };
+  const like = soon && { venue: soon.home ? 'home' : 'away', opp: nx, def: sport().foe?.(nx), rest: last && soon.date - last.date < (sport().tiredAt || 36 * 36e5) ? 'no' : 'yes' };
   for (const g of pool('opp')) { if (!met.has(g.opp)) met.set(g.opp, [g.opp, g.oppName, []]); met.get(g.opp)[2].push(g); }
   groups.push({ key: 'opp', label: 'Adversaire', rows: [...met.values()].sort((a, b) => (b[0] === nx) - (a[0] === nx) || b[2].length - a[2].length).slice(0, 6) });
   const useful = groups.map((g) => ({ ...g, rows: g.rows.filter(([, , l]) => l.length) })).filter((g) => g.rows.length > 1);
@@ -1246,7 +1250,7 @@ $('sheet-body').addEventListener('scroll', (e) => { sheet.classList.toggle('scro
 
 /* Longue fiche : une barre qui reste en haut mène droit à chaque partie, et dit où on en est. */
 const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Qui passe sa ligne ?': 'Lignes', 'Duel de joueurs': 'Duel', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
-  'Profils qui devraient ressortir': 'Profils', 'Paris les plus probables': 'Paris', 'Paris proposés avant le match': 'Proposés', 'Le match attendu': 'Attendu', 'Handicap en jeux': 'Handicap', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
+  'Profils qui devraient ressortir': 'Profils', 'Paris les plus probables': 'Paris', 'Paris proposés avant le match': 'Proposés', 'Le match attendu': 'Attendu', 'Handicap en jeux': 'Handicap', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score', 'Score par mi-temps': 'Score', 'Les deux équipes marquent ?': 'Scores', 'Composition probable': 'Équipes', 'Composition officielle': 'Équipes', 'Buts et cartons rouges': 'Les buts', 'Buteurs les plus probables': 'Buteurs' };
 let spot = '', aim = ''; // la partie affichée, celle qu'on vient de toucher
 for (const how of ['pointerdown', 'wheel']) $('sheet-body').addEventListener(how, () => { aim = ''; }, { passive: true });
 function jumps(parts) {

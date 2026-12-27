@@ -1,6 +1,7 @@
 'use strict';
-/* Moteur commun aux ligues suivies par ESPN (NBA, NHL) : calendrier, effectifs, écran de match, paris du jour.
-   Chaque ligue apporte ses stats, son calcul des chances et ses textes : voir nba.js et nhl.js.
+/* Moteur commun aux ligues suivies par ESPN (NBA, NHL, football) : calendrier, effectifs, écran de match, paris du jour.
+   Chaque ligue apporte ses stats, son calcul des chances et ses textes : voir nba.js, nhl.js et foot.js.
+   Le football suit plusieurs championnats à la fois : il va chercher ses données lui-même (C.own).
    Le résultat est un objet SPORTS.xxx, le même pour chaque sport, utilisé par app.js et paris.js. */
 const SPORTS = {};
 
@@ -12,20 +13,23 @@ const V3 = `${API}/common/v3/sports/${base.path}`;
 const ATHLETES = `${V3}/athletes`;
 const SITE = `https://site.api.espn.com/apis/site/v2/sports/${base.path}`;
 const now = new Date();
-const CURRENT = now >= new Date(now.getFullYear(), ...base.opens) ? now.getFullYear() + 1 : now.getFullYear(); // 2027 = saison 2026-27
+const CURRENT = (now >= new Date(now.getFullYear(), ...base.opens) ? now.getFullYear() + 1 : now.getFullYear()) - (base.soccer ? 1 : 0); // 2027 = saison 2026-27 ; au foot, ESPN la nomme 2026
 // À partir d'avril, ESPN répond par défaut avec les seuls playoffs : les moyennes et la force des équipes restent celles de la saison.
-const LATE = now.getMonth() >= 3 && now < new Date(now.getFullYear(), ...base.opens), REG = LATE ? `&season=${CURRENT}&seasontype=2` : '';
+const LATE = !base.soccer && now.getMonth() >= 3 && now < new Date(now.getFullYear(), ...base.opens), REG = LATE ? `&season=${CURRENT}&seasontype=2` : '';
 const FIRST = 1994; // ESPN n'a pas le match par match avant 1993-94
+const DRAW = Boolean(base.soccer); // le match nul existe, et l'équipe qui reçoit est citée en premier
+const ORDER = DRAW ? ['home', 'away'] : ['away', 'home'], sideNo = (where) => (where === 'home' ? 1 : 0);
+const SINCE = DRAW ? 'comme titulaire' : 'cette saison'; // les matchs comptés dans « 8/10 »
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
 const several = (t) => /s$/.test(t.name); // les Knicks, le Heat, l'Avalanche
 const named = (t, many, one, vowel) => (several(t) ? `${many} ${t.name}` : /^[AEIOU]/.test(t.name) ? `${vowel}${t.name}` : `${one} ${t.name}`);
-const the = (t) => named(t, 'les', 'le', 'l\''), ofThe = (t) => named(t, 'des', 'du', 'de l\''), toThe = (t) => named(t, 'aux', 'au', 'à l\'');
+const the = (t) => named(t, 'les', 'le', 'l\''), ofThe = (t) => (DRAW ? (/^(PSG|Havre)/.test(t.name) ? `du ${t.name}` : /^[AEIOUYÉÎ]/.test(t.name) ? `d'${t.name}` : `de ${t.name}`) : named(t, 'des', 'du', 'de l\'')), toThe = (t) => named(t, 'aux', 'au', 'à l\'');
 const big = (text) => text[0].toUpperCase() + text.slice(1);
 const nth = (n) => (n === 1 ? 'le' : `${n}e`);
 
 /* ---------- Joueurs ---------- */
-const face = (id) => `https://a.espncdn.com/combiner/i?img=/i/headshots/${key}/players/full/${id}.png&w=350&h=254`;
+const face = (id) => (DRAW ? null : `https://a.espncdn.com/combiner/i?img=/i/headshots/${key}/players/full/${id}.png&w=350&h=254`); // pas de photos au football
 
 async function searchPlayers(name, signal) {
   const q = encodeURIComponent(name), [sport, code] = base.path.split('/');
@@ -156,8 +160,9 @@ const teamInk = (team) => {
 // Où en est le match, en court.
 const clockNote = (status, season) => ({ STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé', STATUS_SUSPENDED: 'Interrompu' }[status.type.name] || C.clock(status, season?.type === 3)); // 3 : playoffs
 
-// La journée suit l'heure de New York et change à 4 h là-bas (10 h à Paris), une fois les matchs de la nuit finis.
-const NEW_YORK = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+// La journée suit l'heure de New York (Paris au football) et change à 4 h là-bas (10 h à Paris), une fois les matchs de la nuit finis.
+const ZONE = DRAW ? 'Europe/Paris' : 'America/New_York';
+const NEW_YORK = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 const codeOf = (ms) => NEW_YORK.format(ms - 144e5);
 const dayCode = (off = 0) => codeOf(Date.now() + off * 864e5);
 // Cote américaine (-125, +105) en probabilité, marge du bookmaker enlevée.
@@ -178,7 +183,7 @@ function quote(gid, now) {
 }
 // Les équipes de la ligue : nom, sigle, couleur. Une des deux adresses refuse parfois les navigateurs : on essaie l'autre.
 const listTeams = () => getJSON(`${API}/site/v2/sports/${base.path}/teams?limit=32`).catch(() => getJSON(`${SITE}/teams?limit=32`));
-const book = () => once('equipes', 864e5, () => disk.use(`${key}-equipes`, 864e6, async () => (await listTeams()).sports[0].leagues[0].teams
+const book = () => C.own?.book() || once('equipes', 864e5, () => disk.use(`${key}-equipes`, 864e6, async () => (await listTeams()).sports[0].leagues[0].teams
   .map(({ team: t }) => ({ id: t.id, abbr: t.abbreviation, name: t.shortDisplayName || t.name, full: t.displayName, color: teamInk(t) }))));
 const sideOf = (e, where, ink) => {
   const c = e.competitions[0].competitors.find((x) => x.homeAway === where);
@@ -186,12 +191,14 @@ const sideOf = (e, where, ink) => {
 };
 // Un match tel que le donne le calendrier d'une équipe.
 function gameFrom(e, teams) {
+  if (C.own) return C.own.gameFrom(e, teams);
   const { status } = e.competitions[0], side = (where) => sideOf(e, where, (t) => teams.find((x) => x.id === t.id)?.color || '2a313c');
   if (!status || e.competitions[0].competitors.length < 2) return null;
   return { id: e.id, date: new Date(e.date), state: status.type.state, done: Boolean(status.type.completed), home: side('home'), away: side('away'), line: null, spread: 0, note: clockNote(status, e.seasonType) || (status.type.state === 'post' ? 'Terminé' : ''), ...quote(e.id) };
 }
 const loadDay = async (code = dayCode()) => (await disk.last(`${key}-programme-${code}`, () => readDay(code))).map((g) => ({ ...g, date: new Date(g.date) }));
 async function readDay(code) {
+  if (C.own) return C.own.readDay(code);
   const data = await getJSON(`${SITE}/scoreboard?dates=${code.replaceAll('-', '')}`);
   return (data.events || []).map((e) => {
     const side = (where) => sideOf(e, where, (t) => teamInk(t));
@@ -228,6 +235,7 @@ const nightOf = (ms) => new Date(ms - 18e6).toDateString();
 const ahead = () => { const g = nextOff() && soon()?.[0]; return Boolean(g) && nightOf(Number(g.date)) !== nightOf(Date.now()); };
 
 async function loadTops(k) {
+  if (C.own) return C.own.tops(k);
   const [group, name] = C.tops[k];
   const [data, inks] = await Promise.all([getJSON(`${V3}/statistics/byathlete?isqualified=true&limit=12${REG}&sort=${group}.${name}:desc`), C.inks?.().catch(() => null)]); // sans les couleurs, un gris fait l'affaire
   const read = ({ categories }, g, n) => Number(categories.find((c) => c.name === g).totals[data.categories.find((c) => c.name === g).names.indexOf(n)]);
@@ -239,6 +247,7 @@ async function loadTops(k) {
 
 // L'effectif d'une équipe, des joueurs les plus importants aux autres.
 async function loadTeam(team) {
+  if (C.own) return C.own.team(team);
   const [roster, stats, more] = await Promise.allSettled([getJSON(`${SITE}/teams/${team.id}/roster`), getJSON(`${SITE}/teams/${team.id}/athletes/statistics?${REG.slice(1)}`), C.means?.()]);
   if (roster.status === 'rejected') throw roster.reason;
   const means = new Map(more.value || []);
@@ -250,25 +259,26 @@ async function loadTeam(team) {
   })).sort(C.order);
 }
 
-const logoImg = (abbr, dark) => h('img', { alt: '', loading: 'lazy', src: teamLogo(abbr, dark), onerror: (e) => e.target.remove() });
+const logoImg = (t, dark) => (C.own ? C.own.logo(t, dark) : h('img', { alt: '', loading: 'lazy', src: teamLogo(t.abbr ?? t, dark), onerror: (e) => e.target.remove() }));
 // board : sur la couleur de l'équipe. Deux logos s'y perdent (rouge sur rouge, bleu sur bleu) : ils passent en blanc.
-const teamBadge = (abbr, board = false) => h('span', { class: board && ['nba HOU', 'nhl STL'].includes(`${key} ${abbr}`) ? 'crest white' : 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, board || darkMode.matches));
+const teamBadge = (t, board = false) => { const abbr = t.abbr ?? t; return h('span', { class: board && ['nba HOU', 'nhl STL'].includes(`${key} ${abbr}`) ? 'crest white' : 'crest', 'aria-hidden': 'true' }, abbr, logoImg(t, board || darkMode.matches)); }; // t : une équipe, ou son sigle
 
 let shownDay = 0; // jour affiché à l'accueil, 0 = aujourd'hui
 const whenWord = (g) => (g.date < Date.now() ? 'Imminent' : dayWord(g.date)); // l'heure est passée, le match va commencer
 const brief = (note) => note.replace(/^(\de) tiers /, '$1 ').replace(/prolongation/i, (x) => `${x[0]}rol.`); // « 3e 11:27 » : la place manque entre deux logos
 // mini : deux par ligne, pour les journées chargées.
 function gameCard(g, mini = false) {
-  const side = (t) => h('span', { class: 'g-side' }, teamBadge(t.abbr, true), h('b', null, mini ? t.abbr : t.name), !mini && h('small', null, t.record));
+  const [one, two] = ORDER.map((w) => g[w]), side = (t) => h('span', { class: 'g-side' }, teamBadge(t, true), h('b', null, mini ? t.abbr : t.name), !mini && h('small', null, t.record));
   const pts = (t) => h('span', { 'data-roll': '' }, String(t.score));
   const night = g.date.getHours() < 8, when = !shownDay ? whenWord(g) : !night ? '' : mini ? 'nuit' : 'Dans la nuit'; // un autre jour : il est déjà dans le titre
   // Le favori des bookmakers prend la place du jour quand il n'apprend rien (« Cette nuit » sur tous les matchs).
-  const top = g.win && (shownDay || ['Aujourd\'hui', 'Ce soir', 'Cette nuit'].includes(when)) ? (g.win >= 0.5 ? g.home : g.away) : null, odds = top && percent(Math.max(g.win, 1 - g.win));
+  const best = !g.win ? null : DRAW ? { t: g.win >= g.loss ? g.home : g.away, p: Math.max(g.win, g.loss) } : { t: g.win >= 0.5 ? g.home : g.away, p: Math.max(g.win, 1 - g.win) };
+  const top = best && (shownDay || ['Aujourd\'hui', 'Ce soir', 'Cette nuit'].includes(when)) ? best.t : null, odds = top && percent(best.p);
   const middle = g.state === 'pre' && !g.note ? [h('b', { class: 'num' }, hour(g.date)), top ? h('small', { class: 'num' }, `${top.abbr} ${odds}`) : when && h('small', null, when)]
-    : [g.state !== 'pre' && h('b', { class: 'num' }, pts(g.away), ' - ', pts(g.home)), h('small', { class: g.state === 'in' ? 'onair' : null }, mini ? brief(g.note) : g.note)];
-  return h('button', { type: 'button', class: mini ? 'game mini' : 'game', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}`, 'data-k': `game-${g.id}`,
-    'aria-label': `${g.away.name} chez ${g.home.name}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}${top ? `, ${top.name} à ${odds}` : ''}` : `${g.away.score} à ${g.home.score}, ${g.note}`}`, onclick: () => openGame(g) },
-  side(g.away), h('span', { class: 'g-mid' }, middle), side(g.home), !mini && h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
+    : [g.state !== 'pre' && h('b', { class: 'num' }, pts(one), ' - ', pts(two)), h('small', { class: g.state === 'in' ? 'onair' : null }, mini ? brief(g.note) : g.note)];
+  return h('button', { type: 'button', class: mini ? 'game mini' : 'game', style: `--a:${deep(one.color)};--b:${deep(two.color)}`, 'data-k': `game-${g.id}`,
+    'aria-label': `${DRAW ? `${one.name} contre ${two.name}` : `${g.away.name} chez ${g.home.name}`}, ${g.state === 'pre' && !g.note ? `${dayWord(g.date)} ${hour(g.date)}${top ? `, ${top.name} à ${odds}` : ''}` : `${one.score} à ${two.score}, ${g.note}`}`, onclick: () => openGame(g) },
+  side(one), h('span', { class: 'g-mid' }, middle), side(two), !mini && h('span', { class: 'g-more' }, g.state === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
 }
 
 /* ---------- Analyse d'un match : données ---------- */
@@ -290,6 +300,7 @@ const rankOf = (teams, id, side, k) => 1 + Object.values(teams).filter((t) => t[
 
 // Saison régulière, et en fin d'année le play-in et les playoffs à la suite.
 const schedule = (id) => once(`calendrier-${id}`, 6e5, async () => {
+  if (C.own) return C.own.schedule(id);
   const get = (more) => getJSON(`${SITE}/teams/${id}/schedule?season=${CURRENT}${more}`);
   if (!LATE) return get('');
   const [all, ...rest] = await Promise.all([get('&seasontype=2'), ...[5, 3].map((t) => get(`&seasontype=${t}`).catch(() => null))]);
@@ -300,7 +311,7 @@ async function loadResults(team, until) {
   return data.events.filter((e) => e.competitions[0].status.type.completed && new Date(e.date) < until).map((e) => {
     const both = e.competitions[0].competitors, us = both.find((c) => c.team.id === team.id), them = both.find((c) => c.team.id !== team.id);
     return { date: new Date(e.date), opp: them.team.id, us: Number(us.score?.value), them: Number(them.score?.value) };
-  }).filter((r) => r.us || r.them).sort((a, b) => a.date - b.date);
+  }).filter((r) => DRAW || r.us || r.them).sort((a, b) => a.date - b.date);
 }
 const teamOf = (t) => once(`equipe-${t.id}`, 6e5, () => loadTeam(t));
 
@@ -317,6 +328,7 @@ async function loadLines(g) {
   return out;
 }
 async function loadMatch(g) {
+  if (C.own) return C.own.match(g);
   const [teams, lines, ...rosters] = await Promise.all([allTeams(), C.market ? loadLines(g).catch(() => null) : null, teamOf(g.away), teamOf(g.home), C.before?.()]);
   const core = rosters.slice(0, 2).flatMap((list, side) => C.core(list, g, side).map((p) => ({ ...p, side })));
   const played = (t) => (stock.get(TODAY)?.value || []).some((x) => x.state === 'post' && (x.home.id === t.id || x.away.id === t.id)), done = [g.away, g.home].map(played);
@@ -327,7 +339,7 @@ async function loadMatch(g) {
   return { league: teams, players, lines };
 }
 // Une fois le match commencé, l'analyse d'avant-match ne change plus : on ne la recharge pas.
-const match = (g) => live(`${key}-match-${g.id}`, g.state === 'pre' ? 12e5 : 432e5, () => loadMatch(g));
+const match = (g) => live(`${key}-match-${g.id}`, g.state === 'pre' ? C.own?.pace(g) || 12e5 : 432e5, () => loadMatch(g));
 
 /* ---------- Paris d'un match ---------- */
 const CEILING = { 0.8: 0.92, 0.65: 0.8, 0.5: 0.65 }; // au-delà, le pari est trop évident pour rapporter
@@ -350,7 +362,7 @@ function hitWeights(p, k, dir, c) {
   }
   return out;
 }
-const matchName = (g) => `${g.away.name} - ${g.home.name}`;
+const matchName = (g) => ORDER.map((w) => g[w].name).join(' - ');
 const legOf = (g, p, k, n, dir, c) => ({
   t: 'p', s: key, id: p.id, name: p.name, color: p.color, gid: g.id, date: Number(g.date), match: matchName(g), k, n, dir,
   p: c, u: c != null && p.games ? hitWeights(p, k, dir, c) : null, side: p.side,
@@ -359,6 +371,7 @@ const legOf = (g, p, k, n, dir, c) => ({
    Mesuré sur la saison en cours, puis vérifié sur des matchs qui n'avaient pas servi à la mesure. */
 const axes = (l) => {
   if (l.t === 'd') return l.side == null ? [0, 0] : [(l.side ? 1 : -1) * Math.SQRT2 * (C.pull[l.k]?.[0] || 0), 0]; // duel entre adversaires : lié à l'écart au score, pas au total
+  if (C.sport.bets?.[l.t]?.axes) return C.sport.bets[l.t].axes(l);
   if (l.t === 'w' || l.t === 'r') { const k = l.reg ? C.leadTie[l.reg] : 1; return [l.who === 'home' ? k : l.who === 'away' ? -k : 0, 0]; }
   if (l.t === 'g') { const k = C.total.parts[l.reg]?.tie || 1, way = l.who === 'home' ? k : -k; return l.who === 'both' ? [0, k] : [way * C.split[0], k * C.split[1]]; } // une mi-temps ne dit qu'une partie du total final
   const [gap, total] = C.pull[l.k] || [0, 0];
@@ -406,11 +419,11 @@ const REASONS = {
   foe: ['l\'adversaire en laisse beaucoup', 'l\'adversaire en laisse peu'], team: ['coéquipiers absents', 'coéquipiers de retour'], book: ['bookmakers plus optimistes', 'bookmakers plus prudents'],
 };
 function whyOf(g, m, p, k) {
-  const st = C.stats[k], f = C.lines[k] && !st.fixed && C.forecast(g, m, p, k), avg = total(p.games.map(st.get)) / p.games.length;
+  const st = C.stats[k], reasons = { ...REASONS, ...C.reasons }, f = C.lines[k] && !st.fixed && C.forecast(g, m, p, k), avg = total(p.games.map(st.get)) / p.games.length;
   if (!(f?.mean > 0 && avg > 0)) return '';
   const far = Math.abs(f.mean / avg - 1) >= 0.03 && dec(f.mean) !== dec(avg), up = f.mean > avg;
-  const why = far ? Object.entries(f.why || {}).map(([x, v]) => [x, Math.log(v)]).filter(([x, v]) => REASONS[x] && v > 0 === up && Math.abs(v) >= 0.02).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2) : [];
-  return `Attendu : ${dec(f.mean)} ${f.mean < 1.95 ? st.one : st.many}, ${far ? `pour ${dec(avg)} d'habitude` : 'comme d\'habitude'}${why.length ? ` (${why.map(([x]) => REASONS[x][up ? 0 : 1]).join(', ')})` : ''}`;
+  const why = far ? Object.entries(f.why || {}).map(([x, v]) => [x, Math.log(v)]).filter(([x, v]) => reasons[x] && v > 0 === up && Math.abs(v) >= 0.02).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2) : [];
+  return `Attendu : ${dec(f.mean)} ${f.mean < 1.95 ? st.one : st.many}, ${far ? `pour ${dec(avg)} d'habitude` : 'comme d\'habitude'}${why.length ? ` (${why.map(([x]) => reasons[x][up ? 0 : 1]).join(', ')})` : ''}`;
 }
 const moves = (list, up) => list.filter((l) => l.level === 'hausse' && l.gap > 0 === up).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
 const moveLine = (l, open, late) => h('div', { class: 'pick' }, h('button', { type: 'button', class: 'pick-in', onclick: () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n) },
@@ -455,30 +468,30 @@ function rankPicks(list, kind = choice.kind, level = C.rare[kind] ? 'solo' : kin
 
 /* ---------- Analyse d'un match : cartes ---------- */
 // La règle de ton bookmaker ne change pas d'un match à l'autre : le choix est retenu.
-const spanNow = () => (choice.reg ??= C.sixty ? store.get('duree', 0) : 0); // 0 : tout le match, sinon un morceau (voir C.total.spans)
-const spanSeg = (value, list = C.total.spans) => seg('Durée comptée', list, value, (v) => { if (C.sixty && v < 2) store.set('duree', v); pick('reg', v)(); });
+const spanNow = () => (choice.reg ??= C.sixty && !DRAW ? store.get('duree', 0) : 0); // 0 : tout le match, sinon un morceau (voir C.total.spans)
+const spanSeg = (value, list = C.total.spans) => seg('Durée comptée', list, value, (v) => { if (C.sixty && !DRAW && v < 2) store.set('duree', v); pick('reg', v)(); });
 function totalCard(g, m, results) {
   const T = C.total, e = T.expected(g, m.league, results), { dir } = choice, both = choice.total === 'both', reg = spanNow(), part = T.parts[reg];
   const line = e.line ?? e.total, name = T.word[0].toUpperCase() + T.word.slice(1);
   const over = (list) => { const ten = list.slice(-10); return `${ten.filter((r) => r.us + r.them > line).length}/${ten.length}`; };
   const met = results[0].filter((r) => r.opp === g.home.id);
-  const team = (t, v) => h('div', { class: 'x-team' }, teamBadge(t.abbr), h('b', { class: 'num' }, T.show(v)), h('small', null, t.name));
+  const team = (t, v) => h('div', { class: 'x-team' }, teamBadge(t), h('b', { class: 'num' }, T.show(v)), h('small', null, t.name));
   const who = both ? null : g[choice.total];
   const rung = (n) => {
     const c = dir === 'over' ? T.over(e, choice.total, n, reg) : 1 - T.over(e, choice.total, n + 1, reg);
     const leg = { t: 'g', s: key, who: choice.total, name: who ? `${name} ${ofThe(who)}` : `Total de ${T.word}`, color: (who || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir, p: c, ...(reg && { reg }) };
-    return h('button', { type: 'button', class: 'rung', 'data-k': `t-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${n} ${T.word} ou ${dir === 'over' ? 'plus' : 'moins'}, ${percent(c)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
-      h('b', { class: 'num' }, `${n}${dir === 'over' ? '+' : '−'}`), h('small', null, percent(c)), track(c * 100));
+    return h('button', { type: 'button', class: 'rung', 'data-k': `t-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${T.say?.(n, dir) || `${n} ${T.word} ou ${dir === 'over' ? 'plus' : 'moins'}`}, ${percent(c)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
+      h('b', { class: 'num' }, T.label?.(n, dir) || `${n}${dir === 'over' ? '+' : '−'}`), h('small', null, percent(c)), track(c * 100));
   };
   return h('section', { class: 'card stack' },
     h('div', { class: 'line' }, h('h2', null, `${name} du match`), seg('Sens', [['over', 'Plus'], ['under', 'Moins']], dir, (v) => pick('dir', v)(), 'mini')),
-    h('div', { class: 'x-score' }, team(g.away, T.mean(e, 'away', reg)), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, T.sum(reg ? { ...e, total: T.mean(e, 'both', reg) } : e))), team(g.home, T.mean(e, 'home', reg))),
+    h('div', { class: 'x-score' }, team(g[ORDER[0]], T.mean(e, ORDER[0], reg)), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, T.sum(reg ? { ...e, total: T.mean(e, 'both', reg) } : e))), team(g[ORDER[1]], T.mean(e, ORDER[1], reg))),
     spanSeg(reg),
-    seg(`${name} de`, [['both', 'Les deux'], ['away', g.away.name], ['home', g.home.name]], choice.total, (v) => pick('total', v)()),
+    seg(`${name} de`, [['both', 'Les deux'], ...ORDER.map((w) => [w, g[w].name])], choice.total, (v) => pick('total', v)()),
     h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque total', 'data-rail': `x-${choice.total}` }, T.marks(e, choice.total, dir, reg).sort((a, b) => a - b).map(rung)),
     !part && results[0].length > 0 && h('dl', { class: 'x-facts' },
-      h('div', null, h('dt', null, `Plus de ${dec(line)} ${T.word}, 10 derniers`), h('dd', null, `${g.away.name} ${over(results[0])}, ${g.home.name} ${over(results[1])}`)),
-      met.length > 0 && h('div', null, h('dt', null, 'Déjà joué cette saison'), h('dd', null, met.map((r) => (r.us > r.them ? `${g.away.name} ${r.us}-${r.them}` : `${g.home.name} ${r.them}-${r.us}`)).join(', ')))),
+      h('div', null, h('dt', null, `Plus de ${dec(line)} ${T.word}, 10 derniers`), h('dd', null, ORDER.map((w) => `${g[w].name} ${over(results[sideNo(w)])}`).join(', '))),
+      met.length > 0 && h('div', null, h('dt', null, 'Déjà joué cette saison'), h('dd', null, met.map((r) => (r.us === r.them ? `nul ${r.us}-${r.them}` : r.us > r.them ? `${g.away.name} ${r.us}-${r.them}` : `${g.home.name} ${r.them}-${r.us}`)).join(', ')))),
     explain(`Touche un palier pour l'ajouter au ticket. ${T.note(e, reg)}`));
 }
 
@@ -495,17 +508,18 @@ function tiredText(g, results) {
 }
 // Hockey : 1 N 2 à la fin des 60 minutes. odds : avant le match ; now : la chance du moment, pendant le match.
 const thirdSeg = (reg) => seg('Durée du 1 N 2', [[0, '60 minutes'], [2, '1er tiers']], reg, (v) => pick('third', v)());
-const sixtyRow = (g, odds, act, now, reg) => h('div', { class: 'winner three' }, ['away', 'draw', 'home'].map((who) => {
-  const t = g[who], leg = { t: 'r', s: key, who, name: t ? t.name : 'Match nul', color: (t || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n: 1, dir: 'over', p: odds[who], ...(reg && { reg }) }, p = now ? now(leg) : leg.p;
-  return h('button', { type: 'button', 'data-k': `r-${who}`, 'aria-label': `${t ? `Victoire ${t.name}` : 'Match nul'} ${reg ? C.sport.spanSay[reg] : 'au bout de 60 minutes'}, ${percent(p)}, ${now ? 'enregistrer ce pari en direct' : 'ajouter au ticket'}`, ...act(leg) },
+const sixtyRow = (g, odds, act, now, reg) => h('div', { class: 'winner three' }, [ORDER[0], 'draw', ORDER[1]].map((who) => {
+  const t = who === 'draw' ? null : g[who], leg = { t: 'r', s: key, who, name: t ? t.name : 'Match nul', color: (t || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n: 1, dir: 'over', p: odds[who], ...(reg && { reg }) }, p = now ? now(leg) : leg.p;
+  return h('button', { type: 'button', 'data-k': `r-${who}`, 'aria-label': `${t ? `Victoire ${t.name}` : 'Match nul'} ${reg ? C.sport.spanSay[reg] : DRAW ? 'à la fin du match' : 'au bout de 60 minutes'}, ${percent(p)}, ${now ? 'enregistrer ce pari en direct' : 'ajouter au ticket'}`, ...act(leg) },
     h('span', null, t ? t.name : 'Nul'), h('b', { class: 'num' }, percent(p)), h('small', { class: 'num' }, `cote ${cote(p)}`));
 }));
 function issueCard(g, m, results) {
+  if (C.issue) return C.issue(g, m, results);
   const reg = C.sport.leads && choice.ahead || 0, e = C.total.expected(g, m.league, results), home = lead(e, g, 'home', 1), who = choice.side || (home >= 0.5 ? 'home' : 'away');
   const winner = (side) => {
     const leg = winLeg(e, g, side, 1, reg);
     return h('button', { type: 'button', 'data-k': `w-${side}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `Victoire ${g[side].name}${reg ? ` ${C.sport.spanSay[reg]}` : ''}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
-      teamBadge(g[side].abbr), h('span', null, g[side].name), h('b', { class: 'num' }, percent(leg.p)), h('small', { class: 'num' }, `cote ${cote(leg.p)}`));
+      teamBadge(g[side]), h('span', null, g[side].name), h('b', { class: 'num' }, percent(leg.p)), h('small', { class: 'num' }, `cote ${cote(leg.p)}`));
   };
   const rung = (n) => {
     const leg = winLeg(e, g, who, n, reg), sign = PARIS.edge(n);
@@ -544,14 +558,14 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
 }
 
 const riskSeg = () => (C.rare[choice.kind] || choice.kind === 'serie' ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
-const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ['serie', 'Séries'], ...kinds().map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
+const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ...(DRAW ? [] : [['serie', 'Séries']]), ...kinds().map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
 const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), bits(sub)], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n, l.dir));
 
 function oversCard(g, m, open) {
   const lines = rankPicks(picksOf(g, m)), shown = lines.slice(0, choice.shown || 6);
   return h('section', { class: 'card stack' }, h('h2', null, 'Over les plus probables'), riskSeg(), kindChips(),
-    lines.length ? h('div', { class: 'picks' }, shown.map((l) => pickLine(l, open, [l.level === 'serie' ? `${l.run} matchs de suite` : `${l.hits}/${l.played} cette saison`])))
-      : h('p', { class: 'empty' }, m.players.some(C.regular) ? 'Rien d\'assez probable avec ces réglages.' : 'Il faut au moins 8 matchs joués cette saison pour estimer.'),
+    lines.length ? h('div', { class: 'picks' }, shown.map((l) => pickLine(l, open, [l.level === 'serie' ? `${l.run} matchs de suite` : `${l.hits}/${l.played} ${SINCE}`])))
+      : h('p', { class: 'empty' }, m.players.some(C.regular) ? 'Rien d\'assez probable avec ces réglages.' : DRAW ? 'Il faut au moins 3 matchs comme titulaire pour estimer.' : 'Il faut au moins 8 matchs joués cette saison pour estimer.'),
     lines.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'x-more', onclick: pick('shown', 99) }, `Voir les ${lines.length} joueurs`),
     explain(['La cote affichée est la cote juste : plus bas, le pari paie moins que le risque ; plus haut, reste prudent.', C.oddsNote].filter(Boolean).join(' ')));
 }
@@ -563,15 +577,15 @@ function linesCard(g, m, open) {
   const k = known.includes(choice.line) ? choice.line : known[0], under = choice.way === 'under';
   const list = all.filter((p) => m.lines.has(`${p.id}|${k}`)).map((p) => {
     const { at } = m.lines.get(`${p.id}|${k}`), n = under ? Math.floor(at) : Math.ceil(at), past = p.games.map(C.stats[k].get).map((v) => (under ? v <= n : v >= n)), hits = (l) => l.filter(Boolean).length, ten = past.slice(-10);
-    return { leg: { ...legOf(g, p, k, n, choice.way, chanceOf(C.forecast(g, m, p, k), n, choice.way)), out: p.out }, rate: hits(ten) / ten.length, sub: [h('span', { class: 'dots' }, h('span', { 'aria-hidden': 'true' }, ten.map((ok) => h('i', { class: ok ? 'ok' : 'ko' }))), `${hits(ten)}/${ten.length}`), `${percent(hits(past) / past.length)} cette saison`] };
-  }).sort((a, b) => b.rate - a.rate || b.leg.p - a.leg.p);
+    return { leg: { ...legOf(g, p, k, n, choice.way, chanceOf(C.forecast(g, m, p, k), n, choice.way)), out: p.out }, rate: hits(ten) / ten.length, sub: [h('span', { class: 'dots' }, h('span', { 'aria-hidden': 'true' }, ten.map((ok) => h('i', { class: ok ? 'ok' : 'ko' }))), `${hits(ten)}/${ten.length}`), DRAW ? '' : `${percent(hits(past) / past.length)} cette saison`] };
+  }).sort((a, b) => (DRAW ? 0 : b.rate - a.rate) || b.leg.p - a.leg.p);
   const shown = choice.lines ? list : list.slice(0, 6);
   return h('section', { class: 'card stack' }, h('h2', null, 'Qui passe sa ligne ?'),
     seg('Sens', [['over', 'Au-dessus'], ['under', 'En dessous']], choice.way, (v) => pick('way', v)()),
     h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'l-kinds' }, known.map((x) => h('button', { type: 'button', class: 'chip', 'data-k': `l-${x}`, 'aria-pressed': String(x === k), onclick: pick('line', x) }, C.stats[x].chip))),
     h('div', { class: 'picks' }, shown.map((x) => pickLine(x.leg, open, x.sub))),
     list.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'l-more', onclick: pick('lines', true) }, `Voir les ${list.length} joueurs`),
-    explain('Une bonne série ne suffit pas : après 8 réussites sur 10, la ligne repasse 55 fois sur 100. Et la cote en tient déjà compte (vérifié sur 33 600 lignes de cette saison). Les pastilles montrent les 10 derniers matchs, le plus récent à droite.'));
+    explain(C.linesNote || 'Une bonne série ne suffit pas : après 8 réussites sur 10, la ligne repasse 55 fois sur 100. Et la cote en tient déjà compte (vérifié sur 33 600 lignes de cette saison). Les pastilles montrent les 10 derniers matchs, le plus récent à droite.'));
 }
 
 // Dans la fiche du match : ses joueurs attendus loin de leur moyenne.
@@ -597,11 +611,11 @@ function contestCard(g, m) {
   const k = C.contest[choice.vs] ? choice.vs : Object.keys(C.contest)[0];
   const list = m.players.filter((p) => p.kind !== 'G' && C.regular(p) && !absent(p)).map((p) => ({ p, mean: C.forecast(g, m, p, k).mean })).sort((x, y) => y.mean - x.mean).map((x) => x.p);
   if (list.length < 2) return null;
-  const known = (id) => list.find((p) => p.id === id), a = known(choice.vsA) || list.find((p) => p.side === 0 && p.id !== choice.vsB) || list.find((p) => p.id !== choice.vsB);
+  const known = (id) => list.find((p) => p.id === id), a = known(choice.vsA) || list.find((p) => p.side === sideNo(ORDER[0]) && p.id !== choice.vsB) || list.find((p) => p.id !== choice.vsB);
   const b = (known(choice.vsB) !== a && known(choice.vsB)) || list.find((p) => p.side !== a.side) || list.find((p) => p !== a), odds = contestOf(g, m, a, b, k);
   const set = (one, two) => { Object.assign(choice, { vsA: one, vsB: two }); redraw(); };
   const menu = (me, name, onpick) => h('select', { class: 'soft', 'data-k': name, 'aria-label': 'Joueur du duel', onchange: (e) => onpick(e.target.value) },
-    [g.away, g.home].map((t, side) => h('optgroup', { label: t.name }, list.filter((p) => p.side === side).map((p) => h('option', { value: p.id, selected: p === me }, p.name)))));
+    ORDER.map((w) => h('optgroup', { label: g[w].name }, list.filter((p) => p.side === sideNo(w)).map((p) => h('option', { value: p.id, selected: p === me }, p.name)))));
   const side = (one, two, p) => {
     const leg = contestLeg(g, one, two, k, p);
     return h('button', { type: 'button', 'data-k': `vs-${one === a ? 'a' : 'b'}`, 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${one.name} devant ${two.name}, ${percent(p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
@@ -616,12 +630,13 @@ function contestCard(g, m) {
 
 // Ce que l'équipe d'en face laisse faire plus, ou moins, que les autres.
 function profilesCard(g, m, open) {
+  if (!C.profiles) return null;
   const block = (us, foe, side) => {
     const all = C.profiles.map((x) => ({ ...x, rank: rankOf(m.league, foe.id, 'opp', x.of || x.k) })).sort((a, b) => a.rank - b.rank);
     const mean = (p, k) => total(p.games.map(C.stats[k].get)) / p.games.length;
     const good = all.filter((x) => x.rank <= 8).slice(0, 3), hard = all.filter((x) => x.rank >= SIZE - 7);
     const text = (x, v) => (x.text ? x.text(foe, dec(v), nth(x.rank)) : `Les adversaires ${ofThe(foe)} font ${dec(v)} ${x.word} par match, ${nth(x.rank)} plus gros total des ${SIZE} équipes.`);
-    return h('div', { class: 'x-block' }, h('div', { class: 'x-head' }, teamBadge(us.abbr), h('h3', null, `${us.name} face ${toThe(foe)}`)),
+    return h('div', { class: 'x-block' }, h('div', { class: 'x-head' }, teamBadge(us), h('h3', null, `${us.name} face ${toThe(foe)}`)),
       good.map((x) => h('div', { class: 'x-prof' }, h('b', null, x.who), h('p', { class: 'note' }, text(x, m.league[foe.id].opp[x.of || x.k])),
         h('div', { class: 'x-names' }, m.players.filter((p) => p.side === side && C.regular(p) && !absent(p) && mean(p, x.k) >= (x.min ?? 0.8)).sort((a, b) => mean(b, x.k) - mean(a, x.k)).slice(0, 3).map((p) => h('button', { type: 'button', class: 'chip', onclick: () => open(p, x.k, Math.max(1, Math.floor(mean(p, x.k)))) }, tail(p.name), h('b', { class: 'num' }, dec(mean(p, x.k)))))))),
       !good.length && h('p', { class: 'note' }, 'Aucun profil nettement avantagé : cette défense ne laisse pas de point faible clair.'),
@@ -630,14 +645,15 @@ function profilesCard(g, m, open) {
   return h('section', { class: 'card stack' }, h('h2', null, 'Profils qui devraient ressortir'), block(g.away, g.home, 0), block(g.home, g.away, 1));
 }
 
+const formRow = (g, t, list) => list.length > 0 && h('div', { class: 'x-form' }, h('span', null, t.name, tiredOne(g, list) && h('small', null, 'A joué la veille')), h('span', { class: 'beads' }, list.slice(-5).map((r) => { const [cls, x] = r.us > r.them ? ['ok', 'V'] : r.us < r.them ? ['ko', 'D'] : ['off', 'N']; return h('i', { class: `bead ${cls}` }, x); })));
 function duelCard(g, m, results) { // C.duel : [titre, own ou opp, stat, 1 = plus c'est haut mieux c'est, unité]
   const side = (t, [, s, k, way]) => { const r = rankOf(m.league, t.id, s, k); return { v: m.league[t.id][s][k], rank: way < 0 ? SIZE + 1 - r : r }; };
   const cell = (x, best, unit = '') => h('div', { class: best ? 'best' : null }, h('b', { class: 'num' }, dec(x.v) + unit), h('small', null, x.rank === 1 ? '1er' : `${x.rank}e`));
-  const form = (t, list) => list.length > 0 && h('div', { class: 'x-form' }, h('span', null, t.name, tiredOne(g, list) && h('small', null, 'A joué la veille')), h('span', { class: 'beads' }, list.slice(-5).map((r) => h('i', { class: `bead ${r.us > r.them ? 'ok' : 'ko'}` }, r.us > r.them ? 'V' : 'D'))));
+  if (C.duelCard) return C.duelCard(g, m, results);
   return h('section', { class: 'card stack' }, h('h2', null, 'Face à face'),
-    h('div', { class: 'duel' }, h('div', { class: 'd-top' }, teamBadge(g.away.abbr), h('span', null, `par match, rang sur ${SIZE}`), teamBadge(g.home.abbr)),
+    h('div', { class: 'duel' }, h('div', { class: 'd-top' }, teamBadge(g.away), h('span', null, `par match, rang sur ${SIZE}`), teamBadge(g.home)),
       C.duel.map((row) => { const a = side(g.away, row), b = side(g.home, row); return h('div', null, cell(a, row[3] && a.rank < b.rank, row[4]), h('span', null, row[0]), cell(b, row[3] && b.rank < a.rank, row[4])); })),
-    form(g.away, results[0]), form(g.home, results[1]));
+    formRow(g, g.away, results[0]), formRow(g, g.home, results[1]));
 }
 
 function analysis(g, open) {
@@ -646,7 +662,7 @@ function analysis(g, open) {
   if (!m) return [box.error ? h('p', { class: 'empty' }, 'L\'analyse n\'a pas pu être chargée, réessaie dans un instant.') : [230, 380, 300].map((px) => h('div', { class: 'ghost', style: `height:${px}px` }))];
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
-    issueCard(g, m, results), totalCard(g, m, results), mixCard(g, box, results, open), ...C.lineup(g, m), oversCard(g, m, open), linesCard(g, m, open), movesCard(g, m, open), contestCard(g, m), profilesCard(g, m, open), duelCard(g, m, results),
+    issueCard(g, m, results), totalCard(g, m, results), ...(C.bonus?.(g, m, results) || []), mixCard(g, box, results, open), ...C.lineup(g, m, open), oversCard(g, m, open), linesCard(g, m, open), movesCard(g, m, open), contestCard(g, m), profilesCard(g, m, open), duelCard(g, m, results),
     explain(C.method),
   ].filter(Boolean);
 }
@@ -661,16 +677,21 @@ const began = (g) => g.state !== 'pre';
 function board(g, r, lost) {
   const on = began(g), here = { ...g, ...(r ? { note: r.note || (r.state === 'post' ? 'Terminé' : g.note), state: r.state } : {}) };
   const score = (where) => (r ? r[where] : g[where].score);
-  const lead = Math.sign(score('away') - score('home'));
-  const team = (t) => h('button', { type: 'button', class: 'bd-team', 'data-k': `bd-${t.id}`, 'aria-label': `Fiche équipe : ${t.name}`, onclick: () => T.openTeam(t, { keep: true }) }, teamBadge(t.abbr, true), h('b', null, t.name), h('small', { class: 'num' }, t.record));
+  const [first, second] = ORDER, lead = Math.sign(score(first) - score(second));
+  const team = (t) => h('button', { type: 'button', class: 'bd-team', 'data-k': `bd-${t.id}`, 'aria-label': `Fiche équipe : ${t.name}`, onclick: () => T.openTeam(t, { keep: true }) }, teamBadge(t, true), h('b', null, t.name), h('small', { class: 'num' }, t.record));
   const points = (where, way) => h('b', { class: `bd-num num ${here.state === 'post' && lead === -way ? 'dim' : ''}`, 'data-roll': '' }, String(score(where)));
   const odds = here.state !== 'post' && C.win(g, r, here.state), win = odds && Math.round((1 - odds.home) * 100), line = !on && C.preview(g);
-  return h('header', { class: 'board', style: `--a:${deep(g.away.color)};--b:${deep(g.home.color)}` },
-    h('p', { class: `bd-state ${here.state === 'in' ? 'onair' : ''}` }, on || g.note ? here.note : whenWord(g)),
-    h('div', { class: 'bd-main' }, team(g.away),
-      h('div', { class: 'bd-mid' }, on ? [points('away', 1), h('i', null, '–'), points('home', -1)] : h('b', { class: 'bd-num num' }, hour(g.date))),
-      team(g.home)),
-    odds && h('div', { class: 'bd-win', role: 'img', 'aria-label': `${odds.text} : ${g.away.name} ${win} %, ${g.home.name} ${100 - win} %` },
+  const three = odds?.draw != null && ORDER.concat('draw').map((w) => Math.max(1, Math.round(100 * odds[w])));
+  if (three) three[three.indexOf(Math.max(...three))] += 100 - total(three); // l'arrondi ne doit pas donner 101 %
+  return h('header', { class: 'board', style: `--a:${deep(g[first].color)};--b:${deep(g[second].color)}` },
+    h('p', { class: `bd-state ${here.state === 'in' ? 'onair' : ''}` }, C.eyebrow ? bits([C.eyebrow(g), on || g.note ? here.note : whenWord(g)]) : on || g.note ? here.note : whenWord(g)),
+    h('div', { class: 'bd-main' }, team(g[first]),
+      h('div', { class: 'bd-mid' }, on ? [points(first, 1), h('i', null, '–'), points(second, -1)] : h('b', { class: 'bd-num num' }, hour(g.date))),
+      team(g[second])),
+    three && h('div', { class: 'bd-win bd-three', role: 'img', 'aria-label': `${odds.text} : ${g[first].name} ${three[0]} %, nul ${three[2]} %, ${g[second].name} ${three[1]} %` },
+      h('b', { class: 'num' }, `${three[0]} %`), h('b', { class: 'num' }, `Nul ${three[2]} %`), h('b', { class: 'num' }, `${three[1]} %`),
+      h('span', { class: 'bd-bar' }, h('i', { style: `width:${three[0]}%` }), h('i', { style: `width:${three[2]}%` }), h('i')), h('small', null, odds.text)),
+    odds && !three && h('div', { class: 'bd-win', role: 'img', 'aria-label': `${odds.text} : ${g.away.name} ${win} %, ${g.home.name} ${100 - win} %` },
       h('b', { class: 'num' }, `${win} %`), h('span', { class: 'bd-bar' }, h('i', { style: `width:${win}%` })), h('b', { class: 'num' }, `${100 - win} %`), h('small', null, odds.text)),
     lost && h('p', { class: 'bd-line' }, 'Connexion perdue, le score a peut-être bougé.'),
     line && h('p', { class: 'bd-line' }, line));
@@ -679,7 +700,7 @@ function board(g, r, lost) {
 // Total et handicap recalculés pendant le match, avec la cote juste : à comparer aux cotes en direct du bookmaker.
 function nowCard(g, r) {
   if (r.state !== 'in' || !g.line || !g.win) return null;
-  const T = C.total, e = T.expected(g, null), who = choice.now || 'both', all = who === 'both', under = all && choice.dir === 'under', spans = (all ? T.spans : C.sport.leads || []).filter(([v]) => !v || !C.sport.spanOf(r, v).done), reg = spans.some(([v]) => v === spanNow()) ? choice.reg : 0, now = reg ? C.sport.spanOf(r, reg) : r, early = C.sixty && !C.sport.spanOf(r, 2).done, third = early && choice.third || 0, score = all ? now.home + now.away : who === 'home' ? now.home - now.away : now.away - now.home;
+  const T = C.total, e = T.expected(g, null), who = choice.now || 'both', all = who === 'both', under = all && choice.dir === 'under', spans = (DRAW || all ? T.spans : C.sport.leads || []).filter(([v]) => !v || !C.sport.spanOf(r, v).done), reg = spans.some(([v]) => v === spanNow()) ? choice.reg : 0, now = reg ? C.sport.spanOf(r, reg) : r, early = C.sixty && !DRAW && !C.sport.spanOf(r, 2).done, third = early && choice.third || 0, score = all ? now.home + now.away : who === 'home' ? now.home - now.away : now.away - now.home;
   const at = (n) => { // chance d'avoir au moins n (total, ou écart pour l'équipe choisie)
     const p = Math.min(0.9999, Math.max(1e-4, all ? T.over(e, 'both', n, reg) : lead(e, g, who, n, reg)));
     return C.sport.chanceNow(all ? { t: 'g', who, n, dir: 'over', p, reg } : { t: 'w', who, n, dir: 'over', p, reg }, r);
@@ -689,7 +710,7 @@ function nowCard(g, r) {
   let from = all ? score + 1 : score - 80, last = score + (all ? 400 : 80);
   while (from < last) { const mid = Math.floor((from + last) / 2); if (at(mid) < 0.97) last = mid; else from = mid + 1; }
   for (let n = from; n <= from + 120; n += 1) {
-    if (!all && !reg && n === 0) continue; // jamais d'égalité à la fin : « au moins 0 » et « victoire » sont le même pari
+    if (!all && !reg && !DRAW && n === 0) continue; // jamais d'égalité à la fin : « au moins 0 » et « victoire » sont le même pari
     const c = at(n);
     if (c < 0.04) break;
     if (c < 0.97) list.push({ n, c });
@@ -700,13 +721,14 @@ function nowCard(g, r) {
     const p = T.over(e, 'both', n, reg);
     return { t: 'g', s: key, who, name: `Total de ${T.word}`, color: g.home.color, gid: g.id, date: Number(g.date), match: matchName(g), n: under ? n - 1 : n, dir: under ? 'under' : 'over', p: under ? 1 - p : p, ...(reg && { reg }) };
   };
-  const rung = ({ n, c }) => { const p = under ? 1 - c : c, name = all ? `${under ? n - 1 : n} ${T.word} ou ${under ? 'moins' : 'plus'}` : n === 1 ? 'victoire' : `handicap ${PARIS.edge(n)}`; return h('button', { type: 'button', class: 'rung still', 'data-k': `now-${n}`, 'aria-label': `${name}, ${percent(p)}, enregistrer ce pari en direct`, onclick: () => PARIS.openLive(leg(n)) }, h('b', { class: 'num' }, all ? (under ? `${n - 1}−` : `${n}+`) : n === 1 ? 'Victoire' : PARIS.edge(n)), h('small', null, percent(p)), h('small', { class: 'odd' }, `cote ${cote(p)}`)); };
+  const rung = ({ n, c }) => { const p = under ? 1 - c : c, name = all ? `${under ? n - 1 : n} ${T.word} ou ${under ? 'moins' : 'plus'}` : n === 1 ? 'victoire' : `handicap ${PARIS.edge(n)}`; return h('button', { type: 'button', class: 'rung still', 'data-k': `now-${n}`, 'aria-label': `${name}, ${percent(p)}, enregistrer ce pari en direct`, onclick: () => PARIS.openLive(leg(n)) }, h('b', { class: 'num' }, all ? T.label?.(under ? n - 1 : n, under ? 'under' : 'over') || (under ? `${n - 1}−` : `${n}+`) : n === 1 ? 'Victoire' : PARIS.edge(n)), h('small', null, percent(p)), h('small', { class: 'odd' }, `cote ${cote(p)}`)); };
   return h('section', { class: 'card stack', 'data-k': 'now' }, h('h2', null, 'Chances en direct'),
-    seg('Pari en direct', [['both', `Total ${T.word}`], ['away', g.away.name], ['home', g.home.name]], who, (v) => pick('now', v)()),
+    seg('Pari en direct', [['both', `Total ${T.word}`], ...ORDER.map((w) => [w, g[w].name])], who, (v) => pick('now', v)()),
     spans.length > 1 && spanSeg(reg, spans),
-    all && seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], choice.dir, (v) => pick('dir', v)()),
+    all && seg('Sens', T.label ? [['over', 'Plus de'], ['under', 'Moins de']] : [['over', 'ou plus'], ['under', 'ou moins']], choice.dir, (v) => pick('dir', v)()),
     shown.length ? h('div', { class: 'scrollx ladder', 'data-rail': `now-${who}` }, shown.map(rung)) : h('p', { class: 'empty' }, 'Plus rien à jouer sur ce pari.'),
-    C.sixty && !r.sixty && r.at < 3600 && [h('h3', { class: 'sub' }, early ? 'Victoire, nul ou défaite (1 N 2)' : 'Au bout des 60 minutes (1 N 2)'), early && thirdSeg(third), sixtyRow(g, C.sixty(e, third), (leg) => ({ onclick: () => PARIS.openLive(leg) }), (leg) => C.sport.chanceNow(leg, r), third)],
+    C.nowMore?.(g, r, e),
+    C.sixty && !DRAW && !r.sixty && r.at < 3600 && [h('h3', { class: 'sub' }, early ? 'Victoire, nul ou défaite (1 N 2)' : 'Au bout des 60 minutes (1 N 2)'), early && thirdSeg(third), sixtyRow(g, C.sixty(e, third), (leg) => ({ onclick: () => PARIS.openLive(leg) }), (leg) => C.sport.chanceNow(leg, r), third)],
     explain(`${all ? 'Touche' : `Handicap ${reg ? C.sport.spanSay[reg] : 'à la fin du match'} : touche`} un palier pour enregistrer un pari pris en direct. La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. ${T.parts[reg] ? C.partNote : C.liveNote}`));
 }
 
@@ -715,7 +737,7 @@ const roster = (r, side) => Object.entries(r.players).filter(([, p]) => p.side =
 const boxPerson = (g, p) => ({ id: p.id, name: p.name, color: g[p.side].color, photo: face(p.id), team: g[p.side].name });
 function liveTab(g, r, open) {
   const best = (side, k) => roster(r, side).filter((p) => p[k] > 0).sort((a, b) => b[k] - a[k] || b[C.time] - a[C.time])[0];
-  const duels = C.duels.map(([k, t]) => [k, t, best('away', k), best('home', k)]).filter(([, , a, b]) => a || b);
+  const duels = C.duels.map(([k, t]) => [k, t, best(ORDER[0], k), best(ORDER[1], k)]).filter(([, , a, b]) => a || b);
   const { periods } = C, lines = Math.max(periods.count, r.lines.away.length, r.lines.home.length);
   const cells = (side) => [h('b', null, g[side].abbr), ...Array.from({ length: lines }, (_, i) => h('span', null, r.lines[side][i] ?? '–')), h('b', null, String(r[side]))];
   const kicks = C.kicks?.(g, r);
@@ -731,10 +753,10 @@ function liveTab(g, r, open) {
     r.state === 'post' && kicks,
     tipsCard(g, open),
     h('section', { class: 'card stack' }, h('h2', null, periods.title),
-      h('div', { class: 'quarters num', style: `--q:${lines}` }, h('span', null, ''), Array.from({ length: lines }, (_, i) => h('small', null, i < periods.count ? String(i + 1) : periods.extra(i - periods.count, r))), h('small', null, 'Total'), cells('away'), cells('home'))),
-    r.teams.away[C.versus[0][0]] > 0 && h('section', { class: 'card stack' }, h('div', { class: 'line' }, teamBadge(g.away.abbr), h('h2', null, 'Équipes'), teamBadge(g.home.abbr)),
+      h('div', { class: 'quarters num', style: `--q:${lines}` }, h('span', null, ''), Array.from({ length: lines }, (_, i) => h('small', null, i < periods.count ? periods.names?.[i] || String(i + 1) : periods.extra(i - periods.count, r))), h('small', null, 'Total'), cells(ORDER[0]), cells(ORDER[1]))),
+    ORDER.some((w) => r.teams[w][C.versus[0][0]] > 0) && h('section', { class: 'card stack' }, h('div', { class: 'line' }, teamBadge(g[ORDER[0]]), h('h2', null, 'Équipes'), teamBadge(g[ORDER[1]])),
       h('div', { class: 'versus' }, C.versus.map(([k, t, unit, lower]) => { // lower : mieux vaut en avoir peu
-        const [a, b] = [r.teams.away[k], r.teams.home[k]], sum = a + b || 1, better = lower ? b - a : a - b;
+        const [a, b] = ORDER.map((w) => r.teams[w][k]), sum = a + b || 1, better = lower ? b - a : a - b;
         return h('div', null, h('b', { class: `num ${better >= 0 ? '' : 'low'}` }, `${a}${unit && ` ${unit}`}`), h('span', null, t), h('b', { class: `num ${better <= 0 ? '' : 'low'}` }, `${b}${unit && ` ${unit}`}`),
           h('i', { class: 'v-bar', 'aria-hidden': 'true' }, h('i', { class: better >= 0 ? 'top-side' : null, style: `width:${(100 * a) / sum}%` }), h('i', { class: better <= 0 ? 'top-side' : null, style: `width:${(100 * b) / sum}%` })));
       }))),
@@ -775,14 +797,14 @@ function openGame(from, back = null, keep = false) {
   const open = opener((top) => openGame(from, { tab: shownTab, top }));
   openSheet(matchName(from), () => {
     const g = fresh(), box = began(g) ? watch(g.id) : {}, r = box.value?.state === 'pre' ? null : box.value; // le score arrive parfois avant les stats
-    $('sheet-title').textContent = r ? `${g.away.name} ${r.away} - ${r.home} ${g.home.name}` : matchName(g);
-    const tabs = seg('Voir', [...(began(g) ? [['match', 'Match']] : [['analyse', 'Analyse']]), [g.away.id, g.away.name], [g.home.id, g.home.name], ...(began(g) ? [['analyse', 'Analyse']] : [])], shownTab, (v) => { shownTab = v; redraw(); const body = $('sheet-body'); body.scrollTop = Math.min(body.scrollTop, 150); }, 'small');
+    $('sheet-title').textContent = r ? `${g[ORDER[0]].name} ${r[ORDER[0]]} - ${r[ORDER[1]]} ${g[ORDER[1]].name}` : matchName(g);
+    const tabs = seg('Voir', [...(began(g) ? [['match', 'Match']] : [['analyse', 'Analyse']]), ...ORDER.map((w) => [g[w].id, g[w].name]), ...(began(g) ? [['analyse', 'Analyse']] : [])], shownTab, (v) => { shownTab = v; redraw(); const body = $('sheet-body'); body.scrollTop = Math.min(body.scrollTop, 150); }, 'small');
     const page = (...parts) => { const list = parts.flat(2).filter(Boolean); return [board(g, r, Boolean(r && box.error)), tabs, jumps(list), ...list]; };
     if (shownTab === 'match') return page(PARIS.on(g.id), r ? liveTab(g, r, open) : box.value ? h('p', { class: 'empty' }, 'Le match commence, les stats arrivent.') : box.error ? h('p', { class: 'empty' }, 'Le direct n\'a pas pu être chargé, nouvel essai dans un instant.') : [180, 200, 260].map((px) => h('div', { class: 'ghost', style: `height:${px}px` })));
     if (shownTab === 'analyse') return page(analysis(g, open));
     const team = [g.away, g.home].find((t) => t.id === shownTab);
     const score = r && boxTab(g, r, team === g.away ? 'away' : 'home', open), rk = T.rowOf(team.id);
-    const card = h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', 'data-k': 'to-team', onclick: () => T.openTeam(team, { keep: true }) }, teamBadge(team.abbr), h('span', { class: 'txt' }, h('b', null, 'Fiche équipe'), h('small', null, rk ? `${C.record(rk)}, ${T.place(rk)}` : 'Résultats et matchs à venir')), chevron()));
+    const card = h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', 'data-k': 'to-team', onclick: () => T.openTeam(team, { keep: true }) }, teamBadge(team), h('span', { class: 'txt' }, h('b', null, 'Fiche équipe'), h('small', null, rk ? `${C.record(rk)}, ${T.place(rk)}` : 'Résultats et matchs à venir')), chevron()));
     return page(card, score || people(team, open));
   }, { tall: true, kind: 'game', keep });
   if (back) $('sheet-body').scrollTop = back.top;
@@ -793,7 +815,7 @@ const FRESH = 12e5;
 let savedPicks = null; // lus une seule fois sur l'appareil
 // Les paris sont gardés 20 minutes sur l'appareil : rouvrir l'appli ne recharge pas tout.
 function dayPicks() {
-  const games = (soon() || []).filter((g) => g.state === 'pre' && !g.note && g.date > Date.now());
+  const all = (soon() || []).filter((g) => g.state === 'pre' && !g.note && g.date > Date.now()), games = C.own ? C.own.main(all) : all;
   const saved = savedPicks ||= store.get(base.saved, {}), keepers = {};
   let busy = 0, failed = 0, changed = false;
   const lists = games.map((g) => {
@@ -844,7 +866,7 @@ function soloSection() {
 
 // Les joueurs du soir qui enchaînent, la plus longue série d'abord.
 function serieSection() {
-  const d = day().value && dayPicks();
+  const d = !DRAW && day().value && dayPicks(); // au football, 8 matchs ne suffisent pas pour parler de série
   if (!d || !d.games.length || d.done < d.games.length) return null;
   const top = rankPicks(d.list, 'serie').slice(0, 4); // le quatrième ne se voit que sur deux colonnes
   return top.length > 0 && h('section', { 'data-k': 'serie' }, h('div', { class: 'line head-line' }, h('h2', null, 'En pleine série'), allLink('serie')),
@@ -870,7 +892,7 @@ function openMoves(top = 0) {
 // Des paris de matchs différents, donc indépendants, dont les chances réunies donnent la cote visée.
 // Peu de paris : chacun coûte la marge du bookmaker. À chance égale, d'abord ceux que le joueur réussit le plus souvent.
 const COMBOS = { 2: 2, 3: 3, 5: 4 };
-const solid = (l) => (l.t === 'w' ? 1 : (l.hits + 3) / (l.played + 6)); // + 3 et + 6 : dix matchs pèsent moins que trente
+const solid = (l) => (l.t !== 'p' ? 1 : (l.hits + 3) / (l.played + 6)); // + 3 et + 6 : dix matchs pèsent moins que trente
 // Combinés sur un seul match : la victoire du favori quand elle a le bon risque, et les joueurs les plus réguliers. Quatre idées au plus, bien différentes.
 function mixesOf(list, win, odds) {
   const n = COMBOS[odds], want = odds ** (-1 / n), seen = new Set(), all = [], out = [];
@@ -891,10 +913,10 @@ const mixes = new WeakMap(); // une liste de paris = un état du match : inutile
 function mixCard(g, box, results, open) {
   if (g.state !== 'pre' || g.date < Date.now()) return null;
   const list = picksNow(g, box), e = C.total.expected(g, box.value.league, results), odds = choice.odds || 2, known = mixes.get(list) || mixes.set(list, {}).get(list);
-  const fav = g.win && winLeg(e, g, g.win >= 0.5 ? 'home' : 'away', 1), found = (known[odds] ||= mixesOf(list, fav, odds)), idea = found[(choice.mix || 0) % (found.length || 1)];
+  const fav = g.win && (C.fav ? C.fav(g, e) : winLeg(e, g, g.win >= 0.5 ? 'home' : 'away', 1)), found = (known[odds] ||= mixesOf(list, fav, odds)), idea = found[(choice.mix || 0) % (found.length || 1)];
   return h('section', { class: 'card stack' }, h('h2', null, 'Combiné du match'), seg('Cote visée', Object.keys(COMBOS).map((x) => [Number(x), `Cote ${x}`]), odds, (v) => { Object.assign(choice, { odds: v, mix: 0 }); redraw(); }),
     ...(!idea ? [h('p', { class: 'note' }, 'Pas assez de paris réguliers dans ce match pour viser cette cote.')] : [
-      h('div', { class: 'picks' }, idea.set.map((l) => (l.t === 'w' ? PARIS.row(l, 'Favori des bookmakers', () => PARIS.toggle(l)) : pickLine(l, open, [`${l.hits}/${l.played} cette saison`])))),
+      h('div', { class: 'picks' }, idea.set.map((l) => (l.t !== 'p' ? PARIS.row(l, 'Favori des bookmakers', () => PARIS.toggle(l)) : pickLine(l, open, [`${l.hits}/${l.played} ${SINCE}`])))),
       h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance que tout passe'), h('dd', { class: 'num' }, percent(idea.p))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, cote(idea.p)))),
       h('button', { type: 'button', class: 'primary', 'data-k': 'mix-fill', onclick: () => PARIS.fill(idea.set) }, 'Mettre dans mon ticket'),
       found.length > 1 && h('button', { type: 'button', class: 'link', 'data-k': 'mix-next', onclick: () => { choice.mix = (choice.mix || 0) + 1; redraw(); } }, 'Une autre idée'),
@@ -948,6 +970,7 @@ function legFor(g, m, p, { stat, n, dir }) {
 }
 // Le score et les stats d'un match, en direct ou terminé.
 async function loadResult(gid) {
+  if (C.own) return C.own.result(gid);
   const data = await getJSON(`${SITE}/summary?event=${gid}`);
   const c = data.header.competitions[0], { type } = c.status;
   const sides = Object.fromEntries(c.competitors.map((x) => [x.team.id, x.homeAway])), rival = (where) => c.competitors.find((x) => x.homeAway === where);
@@ -991,23 +1014,28 @@ function nightName() {
 // Les jours où la ligue joue, demandés seulement quand il n'y a rien aujourd'hui (pause du All-Star, été).
 const agenda = () => live(`${key}-agenda`, 36e5, () => disk.use(`${key}-agenda`, 216e5, async () => (await getJSON(`${SITE}/scoreboard?dates=${dayCode().replaceAll('-', '')}`)).leagues[0].calendar.map((x) => String(x).slice(0, 10)))).value;
 function whenNext() {
+  if (C.own) return null;
   const code = agenda()?.find((x) => x > dayCode(1)), month = new Date().getMonth();
   if (code) return `Prochains matchs : ${dateText(new Date(`${code}T12:00:00`), { weekday: 'long', day: 'numeric', month: 'long' })}.`;
   return month > 5 && month < 9 && agenda() ? 'La nouvelle saison commence en octobre.' : null;
 }
-const showDay = (off) => () => { shownDay = off; allGames = false; render(); };
+const showDay = (off) => () => { shownDay = off; allGames = false; choice.cup = ''; render(); };
 function gamesSection() {
   const { value, error } = dayAt(shownDay), turn = { in: 0, pre: 1, post: 2 }; // les matchs en cours d'abord
   const list = [...(value || [])].sort((a, b) => turn[a.state] - turn[b.state] || a.date - b.date), many = list.length > 5;
   const word = dateText(dateOf(shownDay), { weekday: 'long', day: 'numeric' });
   const after = !shownDay && value && !list.length && dayAt(1).value?.length; // rien aujourd'hui : on montre le chemin vers demain
   const later = !shownDay && value && !list.length && dayAt(1).value?.length === 0 && whenNext();
+  const cups = C.own && list.length > 0 ? C.own.sort(list, choice.cup, allGames) : null;
   return h('section', { 'data-k': 'jour' }, h('h2', null, shownDay ? `Matchs du ${word}` : 'Matchs du jour'), dayStrip(shownDay, dateOf, showDay),
+    cups?.chips.length > 2 && h('div', { class: 'scrollx chips cups', role: 'group', 'aria-label': 'Compétition', 'data-rail': `cups${shownDay}` }, cups.chips.map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `cup-${k}`, 'aria-pressed': String(k === cups.on), onclick: () => { choice.cup = k; allGames = false; render(); } }, t))),
     !value ? (error ? h('p', { class: 'note' }, 'Les matchs n\'ont pas pu être chargés, nouvel essai dans un instant.') : h('div', { class: 'scrollx rail', 'data-k': 'wait' }, [0, 1].map(() => h('div', { class: 'game ghost' }))))
-      : !list.length ? h('div', { class: 'card empty none' }, shownDay ? `Pas de match ${base.label} ce jour-là.` : `Pas de match ${base.label} aujourd'hui.`, after > 0 && h('button', { type: 'button', class: 'soft', 'data-k': 'tomorrow', onclick: showDay(1) }, after > 1 ? `Voir les ${after} matchs de demain` : 'Voir le match de demain'), later && h('small', null, later))
+      : !list.length ? h('div', { class: 'card empty none' }, shownDay ? `Pas de match ${base.of || base.label} ce jour-là.` : `Pas de match ${base.of || base.label} aujourd'hui.`, after > 0 && h('button', { type: 'button', class: 'soft', 'data-k': 'tomorrow', onclick: showDay(1) }, after > 1 ? `Voir les ${after} matchs de demain` : 'Voir le match de demain'), later && h('small', null, later))
+        : cups ? cups.groups.map(([title, some]) => h('div', { class: 'cup', 'data-k': `cup-${title}` }, h('h3', null, title), h('div', { class: some.length > 1 ? 'minis' : 'minis lone' }, some.map((g) => gameCard(g, some.length > 1)))))
         : many ? h('div', { class: allGames ? 'minis' : 'minis few', 'data-k': `minis${shownDay}` }, list.map((g) => gameCard(g, true)))
           : h('div', { class: 'scrollx rail', 'data-rail': `jour${shownDay}` }, list.map((g) => gameCard(g))),
-    many && !allGames && list.length > 6 && h('button', { type: 'button', class: 'more all-games', 'data-k': 'all-games', onclick: () => { allGames = true; render(); } }, `Voir les ${list.length} matchs`),
+    cups?.rest > 0 && h('button', { type: 'button', class: 'more', 'data-k': 'all-games', onclick: () => { allGames = true; render(); } }, `Voir les ${cups.total} matchs`),
+    many && !cups && !allGames && list.length > 6 && h('button', { type: 'button', class: 'more all-games', 'data-k': 'all-games', onclick: () => { allGames = true; render(); } }, `Voir les ${list.length} matchs`),
     shownDay > 0 && list.length > 0 && h('p', { class: 'note' }, 'Ouvre un match pour voir son analyse et les paris les plus probables.'));
 }
 
@@ -1028,6 +1056,7 @@ function home() {
 }
 
 async function loadNext(id, team) {
+  if (C.own) return C.own.next(id, team);
   const data = await getJSON(`${ATHLETES}/${id}/overview`).catch(() => ({}));
   const ev = data.nextGame?.league?.events?.[0];
   if (!ev || ev.status === 'post' || !ev.competitors || new Date(ev.date) < Date.now() - 216e5) { // le lendemain d'un match, ESPN donne encore celui de la veille : le calendrier de l'équipe prend le relais
@@ -1042,14 +1071,16 @@ async function loadNext(id, team) {
   return { date: new Date(ev.date), home: us.homeAway === 'home', opp: them.abbreviation, oppName: them.displayName, short: them.name, onair: ev.status === 'in' };
 }
 
-const usDay = (d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) => dateText(d, { timeZone: 'America/New_York', ...opts });
+const usDay = (d, opts = { day: 'numeric', month: 'short', year: 'numeric' }) => dateText(d, { timeZone: ZONE, ...opts });
 const letter = (g) => (g.win ? 'V' : g.tie ? 'N' : 'D');
-const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
+const isMine = (t, p) => t.id === p.team || (p.nation && t.id === p.nation); // au football, un joueur a aussi son équipe nationale
+const plays = (g, p) => isMine(g.home, p) || isMine(g.away, p);
 // Les colonnes communes à tous les tableaux de matchs, puis celles de la ligue.
 const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${letter(g)} ${g.score}`, true], ...list];
 
-const C = setup({ V3, CURRENT, REG, total, several, the, big, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
-const T = teamPages({ key, label: base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, day, soon, teamBadge, opener, openGame, people });
+const C = setup({ V3, CURRENT, REG, total, several, the, big, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book,
+  API, ZONE, nth, implied, quote, clockNote, dayCode, codeOf, findGame, day, schedule, loadResults, usDay, choice, pick, lead, winLeg, sixtyRow, spanSeg, matchName, teamBadge, formRow, tiredOne, ORDER });
+const T = teamPages({ key, label: base.label, title: base.title || base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, day, soon, teamBadge, opener, openGame, people });
 
 SPORTS[key] = {
   label: base.label,
@@ -1106,8 +1137,8 @@ SPORTS[key] = {
     if (!p.active || !p.team) return null;
     const g = day().value?.find((x) => x.state === 'in' && plays(x, p));
     if (g) {
-      const [us, them] = g.home.id === p.team ? [g.home, g.away] : [g.away, g.home];
-      return { date: g.date, home: us === g.home, opp: them.abbr, oppName: them.name, short: them.name, onair: true, score: `${us.score} - ${them.score}, ${g.note}` };
+      const [us, them] = isMine(g.home, p) ? [g.home, g.away] : [g.away, g.home];
+      return { date: g.date, home: us === g.home, opp: C.own ? them.id : them.abbr, abbr: them.abbr, foe: them.id, flag: them.flag, oppName: them.name, short: them.name, onair: true, score: `${us.score} - ${them.score}, ${g.note}` };
     }
     const box = live(`${key}-suite-${p.id}`, 6e5, () => loadNext(p.id, p.team));
     return box.error ? null : box.value;
@@ -1121,7 +1152,7 @@ SPORTS[key] = {
     return {
       leg: known ? legFor(g, box.value, known, bet) : legOf(g, p, bet.stat, bet.n, bet.dir, null), gone: !began(g) && (known ? absent(known) && goneText(known) : GONE.includes(p.out) && goneText(p)),
       why: known && !began(g) && !absent(known) && whyOf(g, box.value, known, bet.stat),
-      line: known && box.value.lines?.get(`${p.id}|${bet.stat}`)?.at, started: began(g), text: `${began(g) ? '' : `${dayWord(g.date)} `}${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
+      line: known && box.value.lines?.get(`${p.id}|${bet.stat}`)?.at, started: began(g), text: `${began(g) ? '' : `${dayWord(g.date)} `}${isMine(g.home, p) ? 'vs' : '@'} ${(isMine(g.home, p) ? g.away : g.home).name}`,
     };
   },
   tie,
@@ -1136,6 +1167,7 @@ SPORTS[key] = {
     if (leg.t !== 'p') { // vainqueur, handicap, total : d'après les cotes du moment
       if (g?.state !== 'pre' || !g.line || (leg.t !== 'g' && !g.win)) return null;
       const e = C.total.expected(g, null);
+      if (C.price) return { ...leg, p: C.price(leg, e, g) };
       return { ...leg, p: leg.t === 'r' ? C.sixty(e, leg.reg)[leg.who] : leg.t === 'w' ? lead(e, g, leg.who, leg.n, leg.reg) : leg.dir === 'over' ? C.total.over(e, leg.who, leg.n, leg.reg) : 1 - C.total.over(e, leg.who, leg.n + 1, leg.reg) };
     }
     const m = known(), p = m && m.players.find((x) => x.id === leg.id);
@@ -1150,7 +1182,7 @@ SPORTS[key] = {
   // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
   tonight(p) {
     const mine = (list) => list?.find((x) => x.state !== 'post' && plays(x, p)), g = p?.team && (mine(day().value) || (nextOff() && !ahead() && mine(soon())));
-    return g ? { gid: g.id, date: g.date, onair: g.state === 'in', text: g.home.id === p.team ? `vs ${g.away.name}` : `@ ${g.home.name}` } : null;
+    return g ? { gid: g.id, date: g.date, onair: g.state === 'in', text: isMine(g.home, p) ? `vs ${g.away.name}` : `@ ${g.home.name}` } : null;
   },
 
   // Par défaut : la saison en cours, sinon la dernière jouée.

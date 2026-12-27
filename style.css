@@ -74,8 +74,8 @@ main { flex: 1; padding-block: 4px 24px; }
 }
 .tabs, .findbtn { pointer-events: auto; background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px); box-shadow: var(--shadow), inset 0 0 0 .5px var(--axis); }
 .tabs { position: relative; display: flex; flex: 1; max-width: 400px; padding: 4px; border-radius: 30px; }
-.tabs button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; padding: 6px 4px 5px; border-radius: 26px; font-size: 11px; font-weight: 600; color: var(--ink); }
-.tabs::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 5); border-radius: 26px; background: color-mix(in srgb, var(--ink) 9%, transparent); transform: translateX(calc(var(--i, 0) * 100%)); }
+.tabs button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; padding: 6px 1px 5px; border-radius: 26px; font-size: 11px; font-weight: 600; color: var(--ink); }
+.tabs::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 6); border-radius: 26px; background: color-mix(in srgb, var(--ink) 9%, transparent); transform: translateX(calc(var(--i, 0) * 100%)); }
 .ready .tabs::before { transition: transform .38s var(--spring); }
 .tabs button { position: relative; }
 .tabs button[aria-current] { color: var(--tint); }
@@ -86,8 +86,8 @@ main { flex: 1; padding-block: 4px 24px; }
 .tabs, .tabs button, .tabs span, .findbtn, .ticket-slot { transition: max-width .38s var(--spring), width .38s var(--spring), height .38s var(--spring), max-height .3s var(--spring), padding .38s var(--spring), opacity .2s, transform .38s var(--spring); }
 .tabs span { max-height: 16px; overflow: hidden; }
 @media (max-width: 959px) and (min-height: 481px) {
-  .compact .tabs { max-width: 272px; }
-  .compact .tabs button { padding: 8px 4px; }
+  .compact .tabs { max-width: 300px; }
+  .compact .tabs button { padding: 8px 2px; }
   .compact .tabs span { max-height: 0; opacity: 0; }
   .compact .findbtn { width: 50px; height: 50px; }
   .compact .ticket-slot { transform: translateY(10px); }
@@ -160,7 +160,12 @@ button.item:active, .item[aria-selected="true"] { background: var(--fill); }
   .minis { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
   .seg.week { max-width: 460px; }
 }
-.minis + .more { margin-top: 10px; }
+.minis + .more, .cup + .more { margin-top: 12px; }
+/* Foot : plusieurs compétitions le même jour */
+.cup > h3 { margin: 18px 0 8px 4px; font-size: 15px; color: var(--ink-2); font-weight: 600; }
+.cups + .cup > h3 { margin-top: 8px; }
+.minis.lone { grid-template-columns: minmax(0, 1fr); }
+.minis.lone .game { width: 100%; max-width: 420px; }
 section > .rail + .note, section > .minis + .note, section > .more + .note { margin-top: 10px; }
 .game.mini { width: auto; max-width: none; height: 92px; grid-template-rows: 1fr; border-radius: 18px; padding: 0 6px; }
 .mini .g-side .crest { --size: 38px; margin-bottom: 2px; }
@@ -616,6 +621,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .x-bet { font-size: 15px; font-weight: 700; }
 .pick .x-bet { white-space: normal; }
 .bits { display: flex; flex-wrap: wrap; margin-left: -.85em; clip-path: inset(0 0 0 .85em); }
+.bd-state:has(.bits) { display: flex; align-items: center; white-space: nowrap; }
 .bits > span { position: relative; padding-left: .85em; }
 .bits > span::before { content: "·"; position: absolute; left: 0; width: .85em; text-align: center; }
 .x-odds small { display: block; font-size: 13px; }
@@ -698,6 +704,8 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .table .bx-head span + span:nth-child(2), .table .bx.main { width: 44px; }
 .table .bx { font-size: 15px; }
 .table .bx.main + .bx, .table .bx-head span:nth-child(3) { width: 66px; }
+.table.slim .bx.bx, .table.slim .bx-head span + span.bx, .table.slim .bx-head span + span:nth-child(n) { width: 42px; }
+.table.slim .bx.main + .bx, .table.slim .bx-head span + span:nth-child(3) { width: 34px; }
 @media (max-width: 359px) { .table .bx:last-of-type, .table .bx-head span:last-child { display: none; } .table .item > .go { display: none; } }
 .grid4 { display: grid; }
 .grid4 > div { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, clamp(56px, 18vw, 74px)); align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); }
@@ -718,6 +726,14 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .bd-win small { grid-column: 1 / -1; font-size: 12px; color: rgba(255, 255, 255, .88); }
 .bd-bar { height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .34); }
 .bd-bar i { display: block; height: 100%; background: #fff; box-shadow: 2px 0 0 rgba(0, 0, 0, .6); transition: width .5s var(--spring); }
+.bd-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bd-three > :nth-child(1) { text-align: left; }
+.bd-three > :nth-child(2) { text-align: center; }
+.bd-three > :nth-child(3) { text-align: right; }
+.bd-three .bd-bar { grid-column: 1 / -1; display: flex; gap: 2px; background: none; }
+.bd-three .bd-bar i { flex: none; box-shadow: none; }
+.bd-three .bd-bar i:nth-child(2) { opacity: .45; }
+.bd-three .bd-bar i:nth-child(3) { flex: 1; opacity: .75; }
 .bd-line { justify-self: center; padding: 5px 12px; border-radius: 14px; background: rgba(0, 0, 0, .38); font-size: 13px; }
 /* Le tableau d'affichage monte jusqu'en haut de la feuille ; le titre n'apparaît qu'en descendant. */
 #sheet:is([data-kind="game"], [data-kind="team"]) .sheet-top { position: absolute; inset: 0 0 auto; transition: background .2s; }
@@ -968,7 +984,9 @@ dialog[open] > .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
   .leg .glyph { width: 34px; height: 34px; }
   .leg { gap: 9px; }
   .switch { flex-direction: column-reverse; justify-content: center; gap: 3px; font-size: 13px; }
-  .tabs button { font-size: 10.5px; }
+  .tabs button { font-size: 10px; letter-spacing: -.02em; }
+  .tabs .i { width: 22px; height: 22px; }
+  .findbtn { width: 54px; height: 54px; }
   .picks .x-bet { font-size: 14px; letter-spacing: -.02em; }
   .facts dd { font-size: 17px; }
   .result h2 { font-size: 17px; }
@@ -1018,6 +1036,8 @@ dialog[open] > .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
   .bd-num { font-size: 28px; }
   .bd-win { grid-template-columns: auto minmax(0, 1fr) auto auto; padding-block: 5px; }
   .bd-win small { grid-column: auto; }
+  .bd-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bd-three small { display: none; }
   .board.solo { padding-block: 14px; }
   .board.solo .crest { --size: 52px; }
   .has-ticket .tabbar { justify-content: flex-start; }
@@ -1078,6 +1098,17 @@ dialog[open] > .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
   .pill:hover, .more:hover, .topnav button:hover, button.field:hover, .choices button:hover:not([aria-pressed="true"]) { background: var(--fill); }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; } }
+
+.red-card { flex: none; width: 15px; height: 21px; margin-right: 8px; border-radius: 3px; background: var(--bad); }
+
+/* Le onze sur le terrain */
+.pitch { display: grid; gap: 14px; margin-inline: -4px; padding: 16px 4px; border-radius: 18px; color: #fff; background: linear-gradient(transparent calc(50% - .5px), rgba(255, 255, 255, .28) 0 calc(50% + .5px), transparent 0), radial-gradient(circle at 50% 50%, transparent 43px, rgba(255, 255, 255, .28) 43.5px 44.5px, transparent 45px), linear-gradient(#1f7a44, #17663a); }
+.pl-row { display: flex; justify-content: space-evenly; }
+.pl { flex: 1 1 0; min-width: 0; max-width: 92px; display: grid; justify-items: center; gap: 3px; padding: 2px 1px; }
+.pl .ava { --size: 38px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+.pl b { max-width: 100%; font-size: 12px; line-height: 1.2; font-weight: 600; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
+.pl small { font-size: 11px; padding: 0 5px; border-radius: 7px; background: rgba(0, 0, 0, .42); }
+.pl:active { opacity: .6; }
 
 /* Dix petites pastilles : les derniers matchs d'un joueur face à une ligne. */
 .dots { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
