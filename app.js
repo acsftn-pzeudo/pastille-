@@ -22,6 +22,13 @@ async function getJSON(url, signal) {
   return res.json();
 }
 
+// Les analyses demandent beaucoup de petites fiches : douze à la fois, tous sports confondus. Ce que tu ouvres toi-même n'attend pas.
+const lanes = { free: 12, wait: [] };
+async function pooled(url) {
+  if (lanes.free) lanes.free -= 1; else await new Promise((go) => { lanes.wait.push(go); });
+  try { return await getJSON(url); } finally { const next = lanes.wait.shift(); if (next) next(); else lanes.free += 1; }
+}
+
 // Réseau perdu : on le dit, et on garde les dernières infos connues. Au retour, ce qui avait échoué est relancé.
 const net = { lost: false, miss: 0, since: 0 };
 function network(ok) {
@@ -73,9 +80,9 @@ function parseQuery(raw, key) {
 
 /* ---------- État ---------- */
 const MAX_N = 400;
-const TABS = { suivis: 'Suivis', nba: 'Basket', nhl: 'Hockey', foot: 'Foot', tennis: 'Tennis', paris: 'Paris' };
+const TABS = { accueil: 'Accueil', suivis: 'Suivis', nba: 'Basket', nhl: 'Hockey', foot: 'Foot', tennis: 'Tennis', paris: 'Paris' };
 const S = {
-  root: 'nba', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
+  root: 'accueil', sport: 'nba', player: null, data: null, seasons: [], recent: [], games: [], period: null, busy: false,
   bet: { ...SPORTS.nba.firstBet }, filters: {}, tab: 'games', showAll: false, career: null, error: null, token: 0, split: null, mates: null,
   editing: false, push: false, rootY: 0, again: null,
 };
@@ -202,7 +209,6 @@ function goTab(root) {
     closeDialogs();
     Object.assign(S, { root, token: S.token + 1, player: null, error: null, busy: false, editing: false, again: null });
     if (SPORTS[root]) setSport(root);
-    store.set('tab', root);
     render();
     scrollTo({ top: 0, behavior: 'instant' });
   });
@@ -380,14 +386,15 @@ async function loadForms() {
   loadingForms = true;
   // Relu après 20 minutes : l'appli peut rester ouverte toute la nuit, et les matchs de la nuit doivent être là le matin.
   const due = (f) => { const x = forms.get(followKey(f)); return x === undefined || (x !== null && Date.now() - (tried.get(followKey(f)) || 0) > (x === 'erreur' ? 3e4 : 12e5)); };
-  const next = () => (S.player || S.root !== 'suivis' ? null : follows().find(due));
+  const here = () => !S.player && ['suivis', 'accueil'].includes(S.root);
+  const next = () => (!here() ? null : follows().find(due));
   const worker = async () => {
     for (let f = next(); f; f = next()) {
       const key = followKey(f), old = forms.get(key);
       tried.set(key, Date.now());
       if (!old) forms.set(key, null);
       try { const { recent, player } = await SPORTS[f.s].open(f.id); forms.set(key, { recent, player }); } catch { if (!old) forms.set(key, 'erreur'); }
-      if (S.root === 'suivis' && !S.player) render();
+      if (here()) render();
     }
   };
   await Promise.all([worker(), worker(), worker()]);
@@ -411,6 +418,8 @@ const $ = (id) => document.getElementById(id);
 const main = $('main');
 const icon = (name, cls = '') => s('svg', { class: `i ${cls}`, 'aria-hidden': 'true' }, s('use', { href: `#i-${name}` }));
 // Infos séparées par des points : chaque info passe à la ligne d'un bloc, sans point oublié au bout.
+// Les 10 derniers matchs d'un pari : « 1101011111 », le plus récent à droite.
+const dots = (ten) => h('span', { class: 'dots' }, h('span', { 'aria-hidden': 'true' }, [...ten].map((x) => h('i', { class: x === '1' ? 'ok' : 'ko' }))), `${[...ten].filter((x) => x === '1').length}/${ten.length}`);
 const bits = (list) => h('span', { class: 'bits' }, list.filter(Boolean).map((x) => h('span', null, x)));
 // Une photo n'est demandée que lorsqu'on s'en approche : l'accueil en compte des dizaines, presque toutes hors écran.
 // Photo prise de loin, en pied ou en largeur, et pas déjà recadrée : dans une pastille, on rapproche le visage.
@@ -676,17 +685,18 @@ function render() {
   writeHash();
   const p = S.player;
   const name = p?.name || p?.hint?.name || '';
-  document.querySelectorAll('[data-tab]').forEach((b) => { if (b.dataset.tab === S.root) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  document.querySelector('.tabs').style.setProperty('--i', Object.keys(TABS).indexOf(S.root));
+  const bar = SPORTS[S.root] ? 'sports' : S.root; // en bas de l'écran, les quatre sports partagent un onglet
+  document.querySelectorAll('[data-tab]').forEach((b) => { if ([S.root, bar].includes(b.dataset.tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelector('.tabs').style.setProperty('--i', ['accueil', 'sports', 'suivis', 'paris'].indexOf(bar));
   document.body.classList.toggle('playing', Boolean(p));
   document.body.classList.toggle('hot', PARIS.hot() > 0);
   $('back').hidden = !p;
   $('back').lastElementChild.textContent = TABS[S.root];
   document.title = name ? `${name} | CoteCote` : 'CoteCote';
-  const credits = !p && !SPORTS[S.root] ? [] : [...sport().footer], source = p && S.sport === 'foot' && FACES.page(p.id);
+  const credits = p || SPORTS[S.root] ? [...sport().footer] : S.root === 'accueil' ? ['Données ESPN. Tennis : ', ...SPORTS.tennis.footer.slice(1, 6), ', données adaptées. Photos de foot : Wikimedia Commons.'] : [], source = p && S.sport === 'foot' && FACES.page(p.id);
   if (source) credits.push(['Photo : auteur et licence', source]);
   $('foot').replaceChildren(...credits.map((x) => (Array.isArray(x) ? h('a', { href: x[1], target: '_blank', rel: 'noopener' }, x[0]) : x)));
-  const page = p ? playerView() : S.root === 'suivis' ? followsView() : S.root === 'paris' ? PARIS.view() : homeView();
+  const page = p ? playerView() : S.root === 'accueil' ? HOME.page() : S.root === 'suivis' ? followsView() : S.root === 'paris' ? PARIS.view() : homeView();
   page.dataset.k = p ? `${S.sport}-${p.id}` : S.root; // un autre écran repart de zéro, le même se met à jour
   swap(main, [page]);
   setTitle();
@@ -710,8 +720,11 @@ function setSky() {
 
 /* ---------- Nouveautés ----------
    Une carte sur l'accueil après une mise à jour, qui disparaît une fois ouverte. NEWS_AT : à augmenter quand la liste change. */
-const NEWS_AT = 5, FRESH = 5; // FRESH : combien d'entrées, en tête de liste, sont vraiment récentes
+const NEWS_AT = 6, FRESH = 4; // FRESH : combien d'entrées, en tête de liste, sont vraiment récentes
 const NEWS = [
+  ['accueil', 'Un vrai accueil', 'Tous les sports sur un écran : les matchs à l\'affiche, le direct, les meilleurs paris du jour et tes gains. « Tout voir » trie les paris par chance, par forme ou par heure.'],
+  ['nba', 'Un seul onglet Matchs', 'Basket, hockey, foot et tennis se choisissent en haut de l\'écran, avec le nombre de matchs du jour.'],
+  ['accueil', 'Vérifier une cote', 'En bas de l\'accueil : entre les cotes d\'un pari, et vois la marge que garde ton bookmaker.'],
   ['foot', 'Tous les championnats', 'En haut de l\'onglet Foot : Ligue 1, Premier League, Liga, Bundesliga, Serie A et plus de 70 autres compétitions. Chacune a ses prochains matchs, ses résultats, son classement et ses buteurs, même pendant une pause.'],
   ['foot', 'Le football arrive', 'Ligue 1, Premier League, Liga, Serie A, Bundesliga, coupes d\'Europe, équipes nationales et plus : les matchs du jour, le direct et les classements.'],
   ['foot', 'Analyse d\'un match de foot', 'Victoire, nul, double chance, handicap, nombre de buts, les deux équipes marquent, score exact et corners. Avec la composition probable, puis l\'officielle une heure avant.'],
@@ -748,7 +761,7 @@ const newsCard = () => store.get('nouveautes', 0) < NEWS_AT && h('div', { class:
 function openNews() {
   store.set('nouveautes', NEWS_AT);
   render();
-  const list = (some) => h('div', { class: 'list news' }, some.map(([root, title, text]) => newsRow(root === 'paris' ? 'ticket' : root, title, text, () => { closeDialogs(); if (S.root !== root) goTab(root); }, `news-${title}`)));
+  const list = (some) => h('div', { class: 'list news' }, some.map(([root, title, text]) => newsRow({ paris: 'ticket', accueil: 'house' }[root] || root, title, text, () => { closeDialogs(); if (S.root !== root) goTab(root); }, `news-${title}`)));
   openSheet('Nouveautés', () => [list(NEWS.slice(0, FRESH)), h('section', null, h('h2', null, 'Un peu avant'), list(NEWS.slice(FRESH)))]);
 }
 
@@ -763,7 +776,7 @@ function homeView() {
   return h('div', { class: 'page wide' },
     h('div', null,
       h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, sport().nightName?.() || dateText(new Date(), { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
-      h('button', { type: 'button', class: 'field', onclick: openFinder }, icon('find'), sport().placeholder)),
+      HOME.sports()),
     newsCard(),
     PARIS.ended(),
     parts,
@@ -804,7 +817,7 @@ function unfollow(f) {
   toast('Retiré des Suivis', 'Annuler', () => { store.set('suivis', before); render(); });
 }
 
-function followCard(f, tonight) {
+function followCard(f, tonight, plain = false) { // plain : sans le geste pour retirer, là où les cartes défilent de côté
   const form = forms.get(followKey(f));
   const st = SPORTS[f.s].stats[f.stat];
   let value = '', run = null, last = null, middle = h('span', { class: 'beads' }, Array.from({ length: 10 }, () => h('i', { class: 'bead wait' })));
@@ -822,7 +835,7 @@ function followCard(f, tonight) {
   const step = tonight?.onair && SPORTS[f.s].watch(tonight.gid, 45e3) && PARIS.progress(f, tonight.gid);
   const deal = tonight && !tonight.onair && SPORTS[f.s].offer?.(form.player, f), hope = deal && (deal.gone || (deal.leg.p != null && `${percent(deal.leg.p)} de chance`)); // la chance du pari suivi, pour le match du jour
   const label = `Ne plus suivre ${f.name}, ${betName(f, f.s)}`, key = `f-${followKey(f)}-${f.stat}-${f.n}-${f.dir}`;
-  const card = h('button', { type: 'button', class: 'card f-card', onclick: () => { if (form === 'erreur') forms.delete(followKey(f)); visit(f.s, f, f); } },
+  const card = h('button', { type: 'button', class: 'card f-card', 'data-k': plain ? key : null, onclick: () => { if (form === 'erreur') forms.delete(followKey(f)); visit(f.s, f, f); } },
       h('span', { class: 'f-top' }, avatar(f), h('span', { class: 'txt' }, h('b', null, f.name), h('small', null, betName(f, f.s))), h('span', { class: 'val' }, value)),
       step,
       last,
@@ -830,7 +843,7 @@ function followCard(f, tonight) {
       (run || tonight) && h('span', { class: 'f-foot' }, run && h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run)}`),
         tonight && h('span', { class: tonight.onair && !step ? 'onair' : null }, step ? tonight.text : tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`)),
       hope && h('span', { class: 'f-hope' }, deal.gone ? h('b', { class: 'bad' }, hope) : [h('span', null, 'Ce match'), h('b', { class: 'num' }, hope)]));
-  return removable(key, card, label, () => unfollow(f));
+  return plain ? card : removable(key, card, label, () => unfollow(f));
 }
 const removable = (key, card, label, drop) => (S.editing ? h('div', { class: 'follow', 'data-k': `${key}-edit` }, h('button', { type: 'button', class: 'remove', 'aria-label': label, onclick: drop }, icon('minus')), card) : swipe(key, card, label, drop));
 
@@ -1500,8 +1513,8 @@ results.addEventListener('touchmove', () => { if (document.activeElement === inp
 
 /* ---------- Démarrage ---------- */
 $('back').addEventListener('click', goBack);
-$('home').addEventListener('click', (e) => { e.preventDefault(); goTab(following() ? 'suivis' : S.sport); });
-document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => goTab(b.dataset.tab)));
+$('home').addEventListener('click', (e) => { e.preventDefault(); goTab('accueil'); });
+document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => goTab(b.dataset.tab !== 'sports' ? b.dataset.tab : SPORTS[S.root] ? S.root : S.sport)));
 document.querySelectorAll('[data-find]').forEach((b) => b.addEventListener('click', openFinder));
 addEventListener('keydown', (e) => {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]') || /INPUT|SELECT/.test(document.activeElement.tagName)) return;
@@ -1513,9 +1526,9 @@ function fromHash() {
   closeDialogs();
   const q = new URLSearchParams(location.hash.slice(1));
   const id = q.get('j');
-  const asked = q.get('s') || (id ? 'nba' : store.get('tab', following() ? 'suivis' : store.get('sport', 'nba')));
+  const asked = q.get('s') || (id ? 'nba' : 'accueil');
   if (!/^((atp|wta):[a-z0-9-]+|\d+)$/.test(id || '') || !Object.hasOwn(SPORTS, asked)) {
-    Object.assign(S, { root: Object.hasOwn(TABS, asked) ? asked : 'nba', token: S.token + 1, player: null, error: null, busy: false });
+    Object.assign(S, { root: Object.hasOwn(TABS, asked) ? asked : 'accueil', token: S.token + 1, player: null, error: null, busy: false });
     if (SPORTS[S.root]) setSport(S.root);
     render();
     scrollTo({ top: S.rootY, behavior: 'instant' });

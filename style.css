@@ -75,7 +75,7 @@ main { flex: 1; padding-block: 4px 24px; }
 .tabs, .findbtn { pointer-events: auto; background: var(--glass); -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px); box-shadow: var(--shadow), inset 0 0 0 .5px var(--axis); }
 .tabs { position: relative; display: flex; flex: 1; max-width: 400px; padding: 4px; border-radius: 30px; }
 .tabs button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; padding: 6px 1px 5px; border-radius: 26px; font-size: 11px; font-weight: 600; color: var(--ink); }
-.tabs::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 6); border-radius: 26px; background: color-mix(in srgb, var(--ink) 9%, transparent); transform: translateX(calc(var(--i, 0) * 100%)); }
+.tabs::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 4); border-radius: 26px; background: color-mix(in srgb, var(--ink) 9%, transparent); transform: translateX(calc(var(--i, 0) * 100%)); }
 .ready .tabs::before { transition: transform .38s var(--spring); }
 .tabs button { position: relative; }
 .tabs button[aria-current] { color: var(--tint); }
@@ -1086,7 +1086,10 @@ dialog[open] > .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
   .slot { grid-area: 1 / 2; }
   .next { min-width: 270px; margin-left: 20px; }
   .beads { justify-content: space-between; gap: 3px; }
-  .page .field { display: none; }
+  .page .field, .page .sports { display: none; }
+  [data-rail="affiche"] > :nth-child(n+7) { display: none; }
+  .gains { max-width: 460px; }
+  .tools { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .toast { bottom: 28px; }
   .ticket-slot { bottom: 24px; justify-content: flex-end; padding-inline: 28px; }
   .ticket-slot .tkt { max-width: 380px; }
@@ -1130,3 +1133,70 @@ dialog[open] > .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
 .dots > span { display: inline-flex; gap: 3px; }
 .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
 .dots i.ok { background: var(--good); }
+
+/* ---------- Accueil de l'appli ---------- */
+/* Les quatre sports : aiguillage et nombre de matchs */
+.sports { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.field + .sports { margin-top: 12px; }
+.sports button { position: relative; display: grid; justify-items: center; gap: 1px; min-height: 84px; padding: 11px 2px 9px; border-radius: 18px; background: var(--card); transition: transform .2s var(--spring), background .2s, color .2s; }
+.sports button:active { transform: scale(.96); }
+.sports .i { width: 26px; height: 26px; margin-bottom: 3px; color: var(--tint); }
+.sports b { font-size: 14px; font-weight: 600; line-height: 1.2; letter-spacing: -.015em; }
+.sports small { max-width: 100%; font-size: 12px; line-height: 1.25; letter-spacing: -.02em; color: var(--ink-2); white-space: nowrap; }
+.sports .live { color: var(--good-ink); font-weight: 600; }
+.sports [aria-current] { background: var(--tint-fill); color: #fff; }
+.sports [aria-current] :is(.i, small) { color: #fff; }
+.head-line > .onair { flex: none; font-size: 15px; }
+#main [data-k="affiche"] .head-line { margin-bottom: 10px; }
+/* Une affiche de tennis : deux visages à la place des logos */
+.g-tennis .ava { --size: 58px; margin-bottom: 6px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .3); }
+/* Tes joueurs du jour, côte à côte */
+#main [data-k="mine"] .head-line { margin-bottom: 6px; }
+.f-rail > .f-card { width: min(326px, 86vw); align-content: start; }
+.f-one > .f-card { width: 100%; max-width: 420px; }
+/* Mes gains en une ligne */
+.gains { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 14px 13px 16px; text-align: left; transition: transform .2s var(--spring); }
+.gains:active { transform: scale(.985); }
+.gains .txt { flex: 1; min-width: 0; }
+.gains .txt > * { display: block; }
+.gains small { font-size: 14px; color: var(--ink-2); }
+.gains .txt > b { font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.03em; }
+.spark { flex: none; width: 92px; height: 44px; overflow: visible; }
+.gains .go { width: 18px; height: 18px; color: var(--ink-2); opacity: .6; stroke-width: 2.4; }
+.sorter { min-height: 44px; }
+.sorter > .note { margin: 0; padding-left: 4px; }
+.sorter > select { width: auto; min-height: 44px; }
+/* Annoncé contre réel */
+.trust { display: grid; gap: 14px; }
+.trust > div { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; align-items: baseline; }
+.trust > div > b { font-weight: 600; }
+.trust span.num { font-size: 14px; color: var(--ink-2); }
+.trust span.num b { font-size: 20px; letter-spacing: -.02em; color: var(--ink); }
+.trust small { font-size: 13px; color: var(--ink-2); }
+.t-bar { position: relative; grid-column: 1 / -1; height: 10px; border-radius: 5px; background: var(--fill); }
+.t-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--tint); }
+.t-bar u { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--card); }
+/* Outils */
+.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tool { display: grid; align-content: start; gap: 2px; padding: 14px; text-align: left; transition: transform .2s var(--spring); }
+.tool:active { transform: scale(.97); }
+.tool .glyph { margin-bottom: 8px; }
+.tool b { font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+.tool small { font-size: 14px; line-height: 1.3; color: var(--ink-2); }
+/* Vérifier une cote */
+.odds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.odds.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fair { display: grid; gap: 9px; }
+.fair > div { display: grid; grid-template-columns: minmax(0, 1fr) 72px 82px; gap: 8px; align-items: baseline; }
+.fair .num, .fair-h span:not(:first-child) { text-align: right; }
+.fair b:first-child { font-weight: 500; }
+.fair-h { font-size: 13px; color: var(--ink-2); }
+.pick .dots i { width: 7px; height: 7px; }
+.pick .dots > span { gap: 2.5px; }
+@media (max-width: 350px) {
+  .sports { gap: 6px; }
+  .sports small { font-size: 11px; letter-spacing: -.04em; }
+  .spark { width: 64px; }
+  .tool { padding: 12px; }
+  .fair > div { grid-template-columns: minmax(0, 1fr) 62px 74px; }
+}

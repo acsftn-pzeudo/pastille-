@@ -184,23 +184,30 @@ function day() {
 }
 // Les paris les plus sûrs du jour, un par match. Calculés par petits paquets pour ne pas bloquer l'écran.
 let lastTips = {}; // un match commence, la liste se recalcule : en attendant, on garde l'ancienne sans ce match
-function tips() {
-  const list = (CIRCUIT.day(view.tour, view.off).value || []).flatMap((e) => e.m.filter((m) => m.st === 'pre' && !m.how && !late(m)).map((m) => [e, m]));
-  if (!list.length || !facts(view.tour).value) return null;
-  const box = live(`tennis-tips-${view.tour}-${CIRCUIT.code(CIRCUIT.localDay(view.off))}-${list.length}`, 9e5, async () => {
+function tipsFor(tour, off) {
+  const list = (CIRCUIT.day(tour, off).value || []).flatMap((e) => e.m.filter((m) => m.st === 'pre' && !m.how && !late(m)).map((m) => [e, m]));
+  if (!list.length || !facts(tour).value) return list.length && !facts(tour).error ? undefined : null; // undefined : les fiches arrivent
+  const box = live(`tennis-tips-${tour}-${CIRCUIT.code(CIRCUIT.localDay(off))}-${list.length}`, 9e5, async () => {
     const out = [];
     for (const [i, [e, m]] of list.entries()) { out.push(...tipsOf(e, m)); if (i % 6 === 5) await new Promise((r) => { setTimeout(r); }); }
     return out;
   });
-  const kept = `${view.tour}|${view.off}`, ids = new Set(list.map(([, m]) => m.i));
+  const kept = `${tour}|${off}`, ids = new Set(list.map(([, m]) => m.i));
   if (box.value) lastTips = { ...lastTips, [kept]: box.value };
   const all = box.value || (lastTips[kept] || []).filter((l) => ids.has(l.gid.split('-')[2]));
   const perMatch = (level) => { const seen = new Set(); return all.filter((l) => l.level === level).sort((a, b) => b.p - a.p).filter((l) => !seen.has(l.gid) && seen.add(l.gid)); };
   // Au bilan : seulement ce que le score permet de vérifier (pas les aces).
-  if (box.value && !view.off) BILAN.keep(`tennis-${view.tour}`, CIRCUIT.localDay(0).toLocaleDateString('en-CA'), Object.fromEntries(Object.keys(CEILING).map((x) => [x, perMatch(Number(x)).filter((l) => !inBet.blind(l.k))])), CIRCUIT.day(view.tour, 0).value.every((e) => e.m.every((m) => m.st === 'pre')));
+  if (box.value && !off) BILAN.keep(`tennis-${tour}`, CIRCUIT.localDay(0).toLocaleDateString('en-CA'), Object.fromEntries(Object.keys(CEILING).map((x) => [x, perMatch(Number(x)).filter((l) => !inBet.blind(l.k))])), CIRCUIT.day(tour, 0).value.every((e) => e.m.every((m) => m.st === 'pre')));
+  return { box, all, perMatch };
+}
+const tipLine = (l, keep) => { const hit = find(l.gid); return PARIS.row(l, `${l.match}, ${hit?.m.sure ? hour(new Date(l.date)) : 'heure à venir'}`, () => hit && open(hit.e, hit.m, keep)); };
+function tips() {
+  const got = tipsFor(view.tour, view.off);
+  if (!got) return null;
+  const { box, all, perMatch } = got;
   const top = perMatch(view.level), shown = top.slice(0, view.tips ? 40 : 5);
   return h('section', { 'data-k': 'tennis-tips' }, h('h2', null, view.off ? 'Paris les plus probables' : 'Meilleurs paris du jour'), h('div', { class: 'card stack' }, riskSeg(),
-    !box.value && !all.length ? skeletonList(3) : shown.length ? h('div', { class: 'picks' }, shown.map((l) => { const hit = find(l.gid); return PARIS.row(l, `${l.match}, ${hit?.m.sure ? hour(new Date(l.date)) : 'heure à venir'}`, () => hit && open(hit.e, hit.m)); })) : h('p', { class: 'empty' }, 'Rien d\'assez probable à ce niveau.')),
+    !box.value && !all.length ? skeletonList(3) : shown.length ? h('div', { class: 'picks' }, shown.map((l) => tipLine(l))) : h('p', { class: 'empty' }, 'Rien d\'assez probable à ce niveau.')),
     top.length > shown.length && h('button', { type: 'button', class: 'more', 'data-k': 'tips-more', onclick: () => { view.tips = true; render(); } }, `Afficher les ${top.length} paris`));
 }
 // Entre deux tournois : le programme à venir plutôt qu'un écran vide.
@@ -242,7 +249,7 @@ async function pastOf(tour, players, at) {
 const winBar = (p, odds, text) => odds != null && h('div', { class: 'bd-win', role: 'img', 'aria-label': `Chance de gagner : ${p[0][1]} ${percent(odds)}, ${p[1][1]} ${percent(1 - odds)}` },
   h('b', { class: 'num' }, percent(odds)), h('span', { class: 'bd-bar' }, h('i', { style: `width:${100 * odds}%` })), h('b', { class: 'num' }, percent(1 - odds)), h('small', null, text));
 const fiche = (e, m, box) => (box.value ? cards(e, m, box.value) : box.error ? [h('p', { class: 'empty' }, 'Les statistiques n\'ont pas pu être chargées, réessaie dans un instant.')] : [180, 240].map((px) => h('div', { class: 'ghost', style: `height:${px}px` })));
-function open(e, m0) {
+function open(e, m0, keep = false) {
   const { tour } = e, facts = live(`tennis-match-${m0.i}`, 9e5, () => pastOf(tour, m0.p, m0.at));
   const now = () => { for (const off of [view.off, 0]) { const m = CIRCUIT.day(tour, off).value?.flatMap((x) => x.m).find((x) => x.i === m0.i); if (m) return m; } return m0; };
   openSheet(`${tail(m0.p[0][1])} - ${tail(m0.p[1][1])}`, () => {
@@ -255,8 +262,39 @@ function open(e, m0) {
       h('p', { class: 'bd-line' }, [e.name, LONG[m.r], SURFACE[e.surface]].filter(Boolean).join(', ')));
     const list = [PARIS.on(gidOf(e, m0)), ...fiche(e, m, box)].filter(Boolean);
     return [board, jumps(list), ...list];
-  }, { tall: true, kind: 'game' });
+  }, { tall: true, kind: 'game', keep });
 }
+/* ---------- Pour l'accueil de l'appli (voir accueil.js) ---------- */
+const TOURS = ['atp', 'wta'];
+// Un match en carte, comme dans les autres sports.
+function card(e, m) {
+  const f = m.st === 'post' || m.how ? null : forecast(e, m, m.st === 'in'), w = f?.chance('win', 0, 1), won = [0, 1].map((i) => m.s.filter((x) => PRONO.over(x) && x[i] > x[1 - i]).length);
+  const side = (i) => h('span', { class: 'g-side' }, avatar(face(m.p[i], e.tour)), h('b', null, tail(m.p[i][1])), h('small', null, m.p[i][2] ? `n° ${m.p[i][2]}` : '\u00a0'));
+  const middle = m.st === 'pre' ? [h('b', { class: 'num' }, state(m)), w != null && h('small', { class: 'num' }, `${tail(m.p[w >= 0.5 ? 0 : 1][1]).slice(0, 9)} ${percent(Math.max(w, 1 - w))}`)] : [h('b', { class: 'num' }, `${won[0]} - ${won[1]}`), h('small', { class: m.st === 'in' ? 'onair' : null }, state(m))];
+  return h('button', { type: 'button', class: 'game g-tennis', style: `--a:${deep(color(e.tour))};--b:${deep(TINT[e.surface] || '5b6170')}`, 'data-k': `tc-${m.i}`, 'aria-label': `${m.p[0][1]} contre ${m.p[1][1]}, ${state(m)}`, onclick: () => open(e, m) },
+    side(0), h('span', { class: 'g-mid' }, middle), side(1), h('span', { class: 'g-more' }, m.st === 'pre' ? 'Voir l\'analyse' : 'Voir le match', chevron()));
+}
+const desk = {
+  count() {
+    const days = TOURS.map((t) => { const box = stock.get(`tennis-jour-${t}-${CIRCUIT.code(CIRCUIT.localDay(0))}`); if (!box?.value || Date.now() - box.at > 3e5) CIRCUIT.day(t, 0); return box?.value; });
+    if (days.every((x) => !x)) return null;
+    const all = days.flatMap((x) => x || []).flatMap((e) => e.m);
+    return { all: all.length, live: all.filter((m) => m.st === 'in').length, late: false };
+  },
+  games() {
+    const days = TOURS.map((t) => CIRCUIT.day(t, 0));
+    if (days.every((b) => !b.value)) return days.every((b) => b.error) ? [] : null;
+    const seed = (p) => Number(p[2]) || 40; // les têtes de série d'abord
+    return days.flatMap((b) => b.value || []).flatMap((e) => e.m.filter((m) => m.how !== 'OFF').map((m) => ({ state: m.st, at: Number(m.at), rank: -seed(m.p[0]) - seed(m.p[1]), el: () => card(e, m) })));
+  },
+  picks(level) {
+    const days = TOURS.map((t) => CIRCUIT.day(t, 0));
+    if (days.every((b) => !b.value)) return days.every((b) => b.error) ? null : undefined;
+    const got = TOURS.map((t) => tipsFor(t, 0)), list = got.filter(Boolean);
+    if (!list.length) return got.includes(undefined) ? undefined : null;
+    return { done: list.filter((x) => x.box.value || x.all.length).length, total: got.filter((x) => x !== null).length, failed: 0, list: list.flatMap((x) => x.perMatch(level)).sort((a, b) => b.p - a.p).map((leg) => ({ leg, el: (again) => tipLine(leg, Boolean(again)) })) };
+  },
+};
 /* ---------- Duel imaginaire : deux joueurs, une surface ---------- */
 const TINT = { H: '2566ad', C: 'b4501f', G: '3b7a2c' };
 const duel = { tour: 'atp', p: [], surface: 'H', five: false, at: 0 };
@@ -352,5 +390,5 @@ function cards(e, m, [a, b]) {
   ];
 }
 
-return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now('tennis'), day(), tips(), duelCard(), BILAN.card(`tennis-${view.tour}`, view.level, 'tennis'), ranks(fallback)], tour: () => view.tour, inBet, forget, openDuel };
+return { home: (fallback) => [h('div', { class: 'tour-seg', 'data-k': 'circuit' }, seg('Circuit', [['atp', 'Hommes'], ['wta', 'Femmes']], view.tour, setTour, 'plain')), PARIS.now('tennis'), day(), tips(), duelCard(), BILAN.card(`tennis-${view.tour}`, view.level, 'tennis'), ranks(fallback)], tour: () => view.tour, inBet, forget, openDuel, desk };
 })();

@@ -36,13 +36,6 @@ const kindOfCup = (lg) => CUPS[lg]?.[2] || (/cwc|intercontinental|super_cup/.tes
 const CALENDAR = ['usa.1', 'bra.1', 'arg.1', 'swe.1', 'nor.1', 'col.1', 'chi.1', 'uru.1', 'per.1', 'ecu.1', 'par.1', 'chn.1']; // championnats joués sur une année civile
 const yearOf = (lg) => (CALENDAR.includes(lg) ? new Date().getFullYear() : CURRENT);
 
-// Douze téléchargements à la fois, pour ne pas saturer la connexion.
-const lanes = { free: 12, wait: [] };
-async function pooled(url) {
-  if (lanes.free) lanes.free -= 1; else await new Promise((go) => { lanes.wait.push(go); });
-  try { return await getJSON(url); } finally { const next = lanes.wait.shift(); if (next) next(); else lanes.free += 1; }
-}
-
 /* ---------- Équipes ---------- */
 // Les noms de pays en français, tirés du navigateur ; les quatre nations britanniques et quelques noms propres à ESPN à la main.
 let lands = null;

@@ -55,7 +55,7 @@ async function searchPlayers(name, signal) {
 // Une saison finie ne change plus. Celle en cours est relue après 20 minutes ; calme : l'équipe du joueur n'a pas fini
 // de match depuis ce matin, donc une copie du jour suffit.
 const cache = new Map();
-function loadSeason(id, season, calme = false) {
+function loadSeason(id, season, calme) { // calme : précisé seulement par l'analyse d'un match, qui passe par la file d'attente
   const k = `${id}/${season || 'latest'}`, name = `${key}-log3-${id}-${season || 'latest'}`;
   const good = (at) => Date.now() - at < (season && season < CURRENT ? 12e8 : 12e5) || (calme && codeOf(at) === dayCode());
   const hit = cache.get(k);
@@ -65,7 +65,7 @@ function loadSeason(id, season, calme = false) {
     const old = await disk.get(name), copy = () => { box.at = old.at; return { ...old.v, games: old.v.games.map((g) => ({ ...g, date: new Date(g.date) })) }; };
     if (old && good(old.at)) return copy();
     try {
-      const log = parseLog(await getJSON(`${ATHLETES}/${id}/gamelog${season ? `?season=${season}` : ''}`));
+      const log = parseLog(await (calme == null ? getJSON : pooled)(`${ATHLETES}/${id}/gamelog${season ? `?season=${season}` : ''}`));
       disk.set(name, log);
       return log;
     } catch (e) { if (old && !e.status) return copy(); throw e; } // hors ligne : la dernière copie
@@ -438,7 +438,7 @@ function picksOf(g, m) {
   const foes = [`@ ${g.home.name}`, `vs ${g.away.name}`];
   return m.players.filter((p) => C.regular(p) && !absent(p)).flatMap((p) => kinds().filter((k) => C.stats[k].get(p.games[0]) != null).flatMap((k) => {
     const f = C.forecast(g, m, p, k), { step, from } = C.lines[k];
-    const pari = (level, n, c) => ({ level, ...withParts(legOf(g, p, k, n, 'over', c), f), hits: p.games.filter((x) => C.stats[k].get(x) >= n).length, played: p.games.length, out: p.out, foe: foes[p.side] });
+    const pari = (level, n, c) => ({ level, ...withParts(legOf(g, p, k, n, 'over', c), f), hits: p.games.filter((x) => C.stats[k].get(x) >= n).length, played: p.games.length, ten: p.games.slice(-10).map((x) => Number(C.stats[k].get(x) >= n)).join(''), out: p.out, foe: foes[p.side] });
     if (C.stats[k].fixed) return [pari('solo', from, C.chance(f, from))];
     const list = Object.keys(CEILING).map(Number).flatMap((level) => {
       let best = null;
@@ -577,7 +577,7 @@ function linesCard(g, m, open) {
   const k = known.includes(choice.line) ? choice.line : known[0], under = choice.way === 'under';
   const list = all.filter((p) => m.lines.has(`${p.id}|${k}`)).map((p) => {
     const { at } = m.lines.get(`${p.id}|${k}`), n = under ? Math.floor(at) : Math.ceil(at), past = p.games.map(C.stats[k].get).map((v) => (under ? v <= n : v >= n)), hits = (l) => l.filter(Boolean).length, ten = past.slice(-10);
-    return { leg: { ...legOf(g, p, k, n, choice.way, chanceOf(C.forecast(g, m, p, k), n, choice.way)), out: p.out }, rate: hits(ten) / ten.length, sub: [h('span', { class: 'dots' }, h('span', { 'aria-hidden': 'true' }, ten.map((ok) => h('i', { class: ok ? 'ok' : 'ko' }))), `${hits(ten)}/${ten.length}`), DRAW ? '' : `${percent(hits(past) / past.length)} cette saison`] };
+    return { leg: { ...legOf(g, p, k, n, choice.way, chanceOf(C.forecast(g, m, p, k), n, choice.way)), out: p.out }, rate: hits(ten) / ten.length, sub: [dots(ten.map(Number).join('')), DRAW ? '' : `${percent(hits(past) / past.length)} cette saison`] };
   }).sort((a, b) => (DRAW ? 0 : b.rate - a.rate) || b.leg.p - a.leg.p);
   const shown = choice.lines ? list : list.slice(0, 6);
   return h('section', { class: 'card stack' }, h('h2', null, 'Qui passe sa ligne ?'),
@@ -814,16 +814,17 @@ function openGame(from, back = null, keep = false) {
 const FRESH = 12e5;
 let savedPicks = null; // lus une seule fois sur l'appareil
 // Les paris sont gardés 20 minutes sur l'appareil : rouvrir l'appli ne recharge pas tout.
-function dayPicks() {
+// room : combien de matchs analyser à la fois, pour ne pas saturer la connexion ; 0 = seulement ce qui est déjà là.
+function dayPicks(room = 3) {
   const all = (soon() || []).filter((g) => g.state === 'pre' && !g.note && g.date > Date.now()), games = C.own ? C.own.main(all) : all;
   const saved = savedPicks ||= store.get(base.saved, {}), keepers = {};
   let busy = 0, failed = 0, changed = false;
   const lists = games.map((g) => {
     const old = saved[g.id], done = stock.get(`${key}-match-${g.id}`)?.value;
-    const known = !done && old?.v === 2 && Date.now() - old.at < 216e5 ? old : null; // une visite d'il y a moins de 6 h : affichée tout de suite, puis mise à jour
+    const known = !done && old?.v === 3 && Date.now() - old.at < 216e5 ? old : null; // une visite d'il y a moins de 6 h : affichée tout de suite, puis mise à jour
     if (known) keepers[g.id] = known;
     if (known && Date.now() - known.at < FRESH) return known.list;
-    if (busy >= 3 && !done) return known?.list || null; // trois matchs à la fois, pour ne pas saturer la connexion
+    if (busy >= room && !done) return known?.list || null;
     const box = match(g);
     if (!box.value) {
       if (box.busy) { busy += 1; return known?.list || null; }
@@ -831,23 +832,52 @@ function dayPicks() {
       return known?.list || [];
     }
     const list = picksNow(g, box);
-    if (!flips.size && box.at) { keepers[g.id] = { v: 2, at: box.at, list: list.map(({ u, ...l }) => l) }; if (old?.at !== box.at) changed = true; }
+    if (!flips.size && box.at) { keepers[g.id] = { v: 3, at: box.at, list: list.map(({ u, ...l }) => l) }; if (old?.at !== box.at) changed = true; }
     return list;
   });
   if (changed) store.set(base.saved, savedPicks = keepers);
   return { games, failed, done: lists.filter(Boolean).length, list: lists.filter(Boolean).flat() };
 }
-const pickSub = (l) => (l.level === 'serie' ? [`${l.run} de suite`, `${l.foe} ${hour(new Date(l.date))}`] : [`${l.foe} ${hour(new Date(l.date))}`, `${l.hits}/${l.played}`]);
+const pickSub = (l, late) => (l.level === 'serie' ? [`${l.run} de suite`, `${l.foe} ${hour(new Date(l.date))}`] : [dots(l.ten), `${l.foe} ${late ? `${dateText(new Date(l.date), { weekday: 'long' })} ` : ''}${hour(new Date(l.date))}`]);
 const waiting = (d, n) => [h('p', { class: 'note', role: 'status' }, `Analyse des matchs : ${d.done} sur ${d.games.length}`), track((100 * d.done) / d.games.length), skeletonList(n)];
 const dayTitle = () => `Meilleurs paris ${ahead() ? 'de demain' : 'du jour'}`;
 const allLink = (kind) => h('button', { type: 'button', class: 'link', 'data-k': `day-${kind}`, onclick: () => openDay(null, kind) }, 'Tout voir');
+
+// Le carnet du bilan : les 5 meilleurs paris du jour à chaque niveau, une fois tous les matchs analysés.
+function note(d) {
+  if (d.done === d.games.length && !d.failed && !flips.size) BILAN.keep(key, codeOf(d.games[0].date), Object.fromEntries(Object.keys(CEILING).map((x) => [x, rankPicks(d.list, 'all', Number(x)).slice(0, 5)])), soon().every((g) => g.state === 'pre'));
+}
+/* ---------- Pour l'accueil de l'appli (voir accueil.js) ---------- */
+const strength = (t) => { const [w, l] = t.record.split('-').map(Number); return w + l > 0 ? w / (w + l) : 0.5; }; // « 20-8 » : 0,71
+const desk = {
+  count() {
+    const box = stock.get(TODAY);
+    if (!box?.value || Date.now() - box.at > 3e5) day();
+    const list = box?.value && soon();
+    return list ? { all: list.length, live: list.filter((g) => g.state === 'in').length, late: ahead() } : null;
+  },
+  games() {
+    const list = day().value && soon();
+    if (!list) return day().error ? [] : null;
+    return (C.own ? C.own.main(list) : list.filter((g) => g.state !== 'pre' || !g.note)).map((g, i) => ({ state: g.state, at: Number(g.date), rank: C.own ? -i : strength(g.home) + strength(g.away), el: () => gameCard(g, false, 0) }));
+  },
+  picks(level, room) {
+    if (!day().value) return day().error ? null : undefined;
+    const d = dayPicks(room);
+    if (!d.games.length) return null;
+    note(d);
+    return { done: d.done, total: d.games.length, failed: d.failed, list: rankPicks(d.list, 'all', level).map((leg) => ({ leg, el: (again) => pickLine(leg, again ? (...a) => { again(); go(...a); } : go, pickSub(leg, ahead())) })) };
+  },
+  combo: () => openCombo(),
+  cups: () => T.openCups(),
+};
 
 function daySection() {
   if (!day().value) return null;
   const d = dayPicks();
   if (!d.games.length) return null;
   const top = rankPicks(d.list, 'all').slice(0, 5);
-  if (d.done === d.games.length && !d.failed && !flips.size) BILAN.keep(key, codeOf(d.games[0].date), Object.fromEntries(Object.keys(CEILING).map((x) => [x, rankPicks(d.list, 'all', Number(x)).slice(0, 5)])), soon().every((g) => g.state === 'pre'));
+  note(d);
   return h('section', { 'data-k': 'propositions' }, h('div', { class: 'line head-line' }, h('h2', null, dayTitle()), allLink('all')),
     h('div', { class: 'card stack' }, seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()),
       d.done < d.games.length ? waiting(d, 3)
@@ -1129,6 +1159,7 @@ SPORTS[key] = {
   },
 
   home,
+  desk,
   nightName,
   tick: day,
   badge: (g, dark) => teamBadge(g.opp, dark),

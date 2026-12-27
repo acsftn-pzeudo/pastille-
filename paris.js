@@ -537,6 +537,20 @@ const PARIS = (() => {
       ] : h('p', { class: 'empty' }, 'Aucun pari terminé sur cette période.'));
   }
 
+  // Sur l'accueil : le mois en une ligne, avec sa courbe.
+  function brief() {
+    const all = bets(), ended = all.filter((b) => ['won', 'lost'].includes(status(b))).sort((a, b) => endOf(a) - endOf(b) || a.at - b.at), open = all.filter((b) => !DONE.includes(status(b)));
+    const month = ended.filter((b) => endOf(b) > Date.now() - 30 * 864e5), list = month.length ? month : ended, still = open.length > 0 && `${open.length} en cours`;
+    if (!all.length || (!ended.length && !open.length)) return null;
+    const card = (title, value, tone, sub, more) => h('button', { type: 'button', class: 'card gains', 'data-k': 'gains', onclick: () => goTab('paris') }, h('span', { class: 'txt' }, h('small', null, title), h('b', { class: `num ${tone}` }, value), h('small', null, bits(sub))), more, chevron());
+    if (!ended.length) return card('En jeu', euro(open.reduce((a, b) => a + b.stake, 0)), '', [`${open.length} pari${open.length > 1 ? 's' : ''}`, `${euro(open.reduce((a, b) => a + b.stake * b.odds, 0))} si tout passe`]);
+    const net = list.reduce((a, b) => a + gain(b), 0), won = list.filter((b) => status(b) === 'won').length;
+    let sum = 0;
+    const pts = [0, ...list.map((b) => sum += gain(b))], top = Math.max(...pts), size = top - Math.min(...pts) || 1, y = (v) => (4 + (32 * (top - v)) / size).toFixed(1);
+    const line = list.length > 2 && s('svg', { class: 'spark', viewBox: '0 0 100 40', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, s('line', { class: 'c-zero', x1: 0, x2: 100, y1: y(0), y2: y(0) }), s('polyline', { class: 'c-line', points: pts.map((v, i) => `${((100 * i) / (pts.length - 1)).toFixed(1)},${y(v)}`).join(' ') }));
+    return card(month.length ? 'Mes gains, 30 jours' : 'Mes gains', euro(net, true), net > 0 ? 'good' : net < 0 ? 'bad' : '', [`${won} réussi${won > 1 ? 's' : ''} sur ${list.length}`, still], line);
+  }
+
   let shown = 12;
   function view() {
     if (bets().some((b) => b.unseen)) saveBets(bets().map(({ unseen, ...b }) => b)); // c'est vu
@@ -550,7 +564,7 @@ const PARIS = (() => {
       h('p', { class: 'note' }, 'Les jeux d\'argent peuvent rendre dépendant. Besoin d\'en parler ? Joueurs Info Service : ', h('a', { href: 'tel:0974751313' }, '09 74 75 13 13'), '.'));
     if (!all.length) {
       return h('div', { class: 'page' }, h('div', null, head, h('div', { class: 'card empty' }, h('span', { class: 'glyph big-glyph' }, icon('ticket')), h('b', null, 'Suis tes vrais résultats'), 'Touche + à côté d\'un pari, entre la cote et ta mise. Après le match, le site le valide tout seul et calcule tes gains.',
-        h('button', { type: 'button', class: 'primary', onclick: () => goTab(S.sport) }, 'Voir les paris du jour'), h('button', { type: 'button', class: 'link', onclick: openManual }, 'Écrire un pari moi-même'))), foot);
+        h('button', { type: 'button', class: 'primary', onclick: () => goTab('accueil') }, 'Voir les paris du jour'), h('button', { type: 'button', class: 'link', onclick: openManual }, 'Écrire un pari moi-même'))), foot);
     }
     return h('div', { class: 'page wide' }, h('div', null, head, !hot.length && h('div', { class: 'duo' }, summary(all), cuts(all))),
       group('En direct', hot), hot.length > 0 && h('div', { class: 'duo' }, summary(all), cuts(all)),
@@ -646,5 +660,5 @@ const PARIS = (() => {
     return x.live ? h('span', { class: 'f-live' }, mark(x.ok === true ? 'true' : x.ok === false ? 'false' : '', fixed(leg) ? (x.ok ? '✓' : '…') : String(x.v ?? '–')), run(leg, x)) : null;
   };
 
-  return { has, toggle, edge, fill, openLive, receive, row, chance: together, paintBar, view, refresh, offer, now, ended, on, progress, follow, legLine, safe, hot: () => running().length };
+  return { has, toggle, edge, fill, openLive, receive, row, chance: together, paintBar, view, refresh, offer, now, brief, ended, on, progress, follow, legLine, safe, hot: () => running().length };
 })();

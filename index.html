@@ -38,10 +38,13 @@
   <link rel="apple-touch-startup-image" href="icons/lancement/1125x2436-sombre.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (prefers-color-scheme: dark)">
   <link rel="apple-touch-startup-image" href="icons/lancement/750x1334-clair.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (prefers-color-scheme: light)">
   <link rel="apple-touch-startup-image" href="icons/lancement/750x1334-sombre.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=83">
+  <link rel="stylesheet" href="style.css?v=84">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-house" viewBox="0 0 24 24"><path d="M3.8 11.2L12 4l8.2 7.2M6 9.6v9.9h4.3v-5.2h3.4v5.2H18V9.6"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.8" y="5.2" width="16.4" height="14.6" rx="3"/><path d="M3.8 10h16.4M8.2 3v4M15.8 3v4M8 14.2h2.2M13.8 14.2H16"/></symbol>
+    <symbol id="i-percent" viewBox="0 0 24 24"><path d="M18 6L6 18"/><circle cx="7.6" cy="7.6" r="2.6"/><circle cx="16.4" cy="16.4" r="2.6"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></symbol>
     <symbol id="i-nba" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6c3.6 3.4 3.6 9.4 0 12.8M18.4 5.6c-3.6 3.4-3.6 9.4 0 12.8"/></symbol>
     <symbol id="i-nhl" viewBox="0 0 24 24"><path d="M5.2 3.5l8.5 13.3c.7 1.1 1.6 1.7 2.9 1.7h3.9M18.8 3.5l-8.5 13.3c-.7 1.1-1.6 1.7-2.9 1.7H3.5"/></symbol>
@@ -66,14 +69,15 @@
   <header class="bar">
     <div class="wrap bar-in">
       <button id="back" class="back" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span></span></button>
-      <a class="brand" href="#s=suivis" id="home" aria-label="CoteCote, accueil"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span>CoteCote</span></a>
+      <a class="brand" href="#s=accueil" id="home" aria-label="CoteCote, accueil"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span>CoteCote</span></a>
       <div id="title" class="bar-title" aria-hidden="true"></div>
       <nav class="topnav" aria-label="Sections">
-        <button type="button" data-tab="suivis">Suivis</button>
+        <button type="button" data-tab="accueil">Accueil</button>
         <button type="button" data-tab="nba">Basket</button>
         <button type="button" data-tab="nhl">Hockey</button>
         <button type="button" data-tab="foot">Foot</button>
         <button type="button" data-tab="tennis">Tennis</button>
+        <button type="button" data-tab="suivis">Suivis</button>
         <button type="button" data-tab="paris">Paris</button>
       </nav>
       <button type="button" class="field topfind" data-find><svg class="i" aria-hidden="true"><use href="#i-find"/></svg>Chercher un joueur, une équipe</button>
@@ -87,11 +91,9 @@
   <div id="ticket" class="ticket-slot" hidden></div>
   <nav class="tabbar" aria-label="Sections">
     <div class="tabs">
+      <button type="button" data-tab="accueil"><svg class="i" aria-hidden="true"><use href="#i-house"/></svg><span>Accueil</span></button>
+      <button type="button" data-tab="sports"><svg class="i" aria-hidden="true"><use href="#i-board"/></svg><span>Matchs</span></button>
       <button type="button" data-tab="suivis"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg><span>Suivis</span></button>
-      <button type="button" data-tab="nba"><svg class="i" aria-hidden="true"><use href="#i-nba"/></svg><span>Basket</span></button>
-      <button type="button" data-tab="nhl"><svg class="i" aria-hidden="true"><use href="#i-nhl"/></svg><span>Hockey</span></button>
-      <button type="button" data-tab="foot"><svg class="i" aria-hidden="true"><use href="#i-foot"/></svg><span>Foot</span></button>
-      <button type="button" data-tab="tennis"><svg class="i" aria-hidden="true"><use href="#i-tennis"/></svg><span>Tennis</span></button>
       <button type="button" data-tab="paris"><svg class="i" aria-hidden="true"><use href="#i-ticket"/></svg><span>Paris</span></button>
     </div>
     <button type="button" class="findbtn" data-find aria-label="Chercher un joueur, une équipe"><svg class="i" aria-hidden="true"><use href="#i-find"/></svg></button>
@@ -115,17 +117,18 @@
 
   <div id="toast" class="toast" role="status" hidden></div>
   <div id="tip" role="status" hidden></div>
-  <script src="ligue.js?v=83"></script>
-  <script src="equipe.js?v=83"></script>
-  <script src="nba.js?v=83"></script>
-  <script src="nhl.js?v=83"></script>
-  <script src="foot.js?v=83"></script>
-  <script src="circuit.js?v=83"></script>
-  <script src="prono.js?v=83"></script>
-  <script src="tennis.js?v=83"></script>
-  <script src="court.js?v=83"></script>
-  <script src="paris.js?v=83"></script>
-  <script src="bilan.js?v=83"></script>
-  <script src="app.js?v=83"></script>
+  <script src="ligue.js?v=84"></script>
+  <script src="equipe.js?v=84"></script>
+  <script src="nba.js?v=84"></script>
+  <script src="nhl.js?v=84"></script>
+  <script src="foot.js?v=84"></script>
+  <script src="circuit.js?v=84"></script>
+  <script src="prono.js?v=84"></script>
+  <script src="tennis.js?v=84"></script>
+  <script src="court.js?v=84"></script>
+  <script src="paris.js?v=84"></script>
+  <script src="bilan.js?v=84"></script>
+  <script src="accueil.js?v=84"></script>
+  <script src="app.js?v=84"></script>
 </body>
 </html>

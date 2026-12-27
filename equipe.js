@@ -196,5 +196,5 @@ async function squads(name) {
 // Équipe d'un joueur, par son numéro.
 async function openId(id) { const t = (await book()).find((x) => x.id === id); if (t) openTeam(t); }
 
-return { strip, cups, squads, openTeam, openId, rowOf, place, card };
+return { strip, cups, openCups, squads, openTeam, openId, rowOf, place, card };
 }

@@ -408,6 +408,7 @@ SPORTS.tennis = {
   footer: ['Archive : ', ['Jeff Sackmann / Tennis Abstract', 'https://www.tennisabstract.com/'], ' via ', ['OpenTennisData', 'https://github.com/OpenTennisData/opentennisdata'], ', licence ', ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/'], ', données adaptées. Tableaux principaux en simple, forfaits exclus. Stats de service depuis 1991 (ATP) et surtout depuis 2016 (WTA).'],
   noData: (name) => `Aucun match trouvé pour ${name}.`,
   home: tennisHome,
+  get desk() { return COURT.desk; },
   person,
   history,
   people: loadPeople,
