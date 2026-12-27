@@ -661,7 +661,8 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .duel small { font-size: 13px; color: var(--ink-2); }
 .duel .best b { font-weight: 700; color: var(--good-ink); }
 .x-form { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; }
-.x-form > span:first-child { min-width: 96px; }
+.x-form > span:first-child { flex: 1; min-width: 78px; }
+.x-form small { display: block; color: var(--warn); font-size: 13px; }
 .x-form .beads { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content; justify-content: start; gap: 5px; }
 .x-form .bead { width: 28px; }
 @media (max-width: 350px) { .x-form { gap: 6px; } .x-form > span:first-child { min-width: 78px; } .x-form .bead { width: 24px; } }

@@ -618,8 +618,7 @@ function profilesCard(g, m, open) {
 function duelCard(g, m, results) { // C.duel : [titre, own ou opp, stat, 1 = plus c'est haut mieux c'est, unité]
   const side = (t, [, s, k, way]) => { const r = rankOf(m.league, t.id, s, k); return { v: m.league[t.id][s][k], rank: way < 0 ? SIZE + 1 - r : r }; };
   const cell = (x, best, unit = '') => h('div', { class: best ? 'best' : null }, h('b', { class: 'num' }, dec(x.v) + unit), h('small', null, x.rank === 1 ? '1er' : `${x.rank}e`));
-  const form = (t, list) => list.length > 0 && h('div', { class: 'x-form' }, h('span', null, t.name), h('span', { class: 'beads' }, list.slice(-5).map((r) => h('i', { class: `bead ${r.us > r.them ? 'ok' : 'ko'}` }, r.us > r.them ? 'V' : 'D'))),
-    tiredOne(g, list) && h('span', { class: 'tag' }, 'A joué la veille'));
+  const form = (t, list) => list.length > 0 && h('div', { class: 'x-form' }, h('span', null, t.name, tiredOne(g, list) && h('small', null, 'A joué la veille')), h('span', { class: 'beads' }, list.slice(-5).map((r) => h('i', { class: `bead ${r.us > r.them ? 'ok' : 'ko'}` }, r.us > r.them ? 'V' : 'D'))));
   return h('section', { class: 'card stack' }, h('h2', null, 'Face à face'),
     h('div', { class: 'duel' }, h('div', { class: 'd-top' }, teamBadge(g.away.abbr), h('span', null, `par match, rang sur ${SIZE}`), teamBadge(g.home.abbr)),
       C.duel.map((row) => { const a = side(g.away, row), b = side(g.home, row); return h('div', null, cell(a, row[3] && a.rank < b.rank, row[4]), h('span', null, row[0]), cell(b, row[3] && b.rank < a.rank, row[4])); })),
