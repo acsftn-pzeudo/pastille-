@@ -545,6 +545,10 @@ const tile = (p, value, unit, onclick, sup) => h('button', { type: 'button', cla
   h('span', { class: 't-num num' }, value, sup && h('sup', null, sup)), h('small', null, unit), h('b', null, p.name),
   photoOf(p) ? photo(photoOf(p)) : h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')));
 const beadText = (g, st, ok) => (st.fixed ? (ok ? '✓' : '✗') : String(st.get(g)));
+// Le match qui vient de se jouer (moins de 20 h) : au réveil, on voit tout de suite qui a joué et ce que ça a donné.
+const isFresh = (d) => Date.now() - d < 72e6;
+const pastWord = (d, now = new Date()) => (d.getDate() !== now.getDate() ? (d.getHours() >= 18 ? 'Hier soir' : 'Hier') : d.getHours() < 8 && now.getHours() >= 6 ? 'La nuit dernière' : dayWord(d)); // « cette nuit » reste pour celle qui vient
+const freshLine = (d, foe, cls, text) => h('span', { class: 'f-last' }, h('span', null, `${pastWord(d)} ${foe}`), h('b', { class: `num ${cls}` }, text));
 const beads = (list, pass, st) => h('span', { class: 'beads num', role: 'img', 'aria-label': `Du plus ancien au plus récent : ${list.map((g) => (st.fixed ? (pass(g) ? 'passé' : 'raté') : st.get(g))).join(', ')}` },
   list.map((g) => h('i', { class: `bead ${pass(g) ? 'ok' : 'ko'}` }, beadText(g, st, pass(g)))));
 
@@ -699,13 +703,15 @@ function unfollow(f) {
 function followCard(f, tonight) {
   const form = forms.get(followKey(f));
   const st = SPORTS[f.s].stats[f.stat];
-  let value = '', run = null, middle = h('span', { class: 'beads' }, Array.from({ length: 10 }, () => h('i', { class: 'bead wait' })));
+  let value = '', run = null, last = null, middle = h('span', { class: 'beads' }, Array.from({ length: 10 }, () => h('i', { class: 'bead wait' })));
   if (form === 'erreur') middle = h('span', { class: 'note' }, 'Chargement impossible, touche pour réessayer');
   else if (form) {
     const pass = passing(f.s, f);
     const all = form.recent.filter(measured(f.s, f));
     const ten = all.slice(-10);
     run = ten.length ? streak(all, pass) : null;
+    const g = SPORTS[f.s].timed && !tonight?.onair && all.at(-1);
+    if (g && g === form.recent.at(-1) && isFresh(g.date)) last = freshLine(g.date, `${g.home ? 'vs' : '@'} ${g.oppName}`, pass(g) ? 'good' : 'bad', units(st, st.get(g)));
     value = `${ten.filter(pass).length}/${ten.length}`;
     middle = ten.length ? beads(ten, pass, st) : h('span', { class: 'note' }, 'Aucun match avec cette stat');
   }
@@ -715,6 +721,7 @@ function followCard(f, tonight) {
   const card = h('button', { type: 'button', class: 'card f-card', onclick: () => { if (form === 'erreur') forms.delete(followKey(f)); visit(f.s, f, f); } },
       h('span', { class: 'f-top' }, avatar(f), h('span', { class: 'txt' }, h('b', null, f.name), h('small', null, betName(f, f.s))), h('span', { class: 'val' }, value)),
       step,
+      last,
       middle,
       (run || tonight) && h('span', { class: 'f-foot' }, run && h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run)}`),
         tonight && h('span', { class: tonight.onair && !step ? 'onair' : null }, step ? tonight.text : tonight.onair ? `En direct ${tonight.text}` : `${hour(tonight.date)} ${tonight.text}`)),

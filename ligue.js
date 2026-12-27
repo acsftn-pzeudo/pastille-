@@ -1156,6 +1156,7 @@ SPORTS[key] = {
   month: (g) => usDay(g.date, { month: 'short' }),
   axisLabel: (g) => g.opp,
   lastText: (g) => `le ${usDay(g.date)}`,
+  timed: true, // l'heure de chaque match est connue
   tip: (g) => [`${g.home ? 'contre' : 'chez'} ${g.oppName}`, `${usDay(g.date)}, ${g.win ? 'victoire' : g.tie ? 'match nul' : 'défaite'} ${g.score}`, [g[C.time] && `${g[C.time]} min`, g.playoff && 'playoffs'].filter(Boolean).join(', ')].filter(Boolean),
   row: (g) => [`${g.home ? 'vs' : '@'} ${g.oppName}`, `${letter(g)} ${g.score} · ${usDay(g.date)}${g.playoff ? ' · playoffs' : ''}`],
   ...C.sport,

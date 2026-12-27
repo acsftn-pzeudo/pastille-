@@ -98,10 +98,11 @@ function card(t) {
   const all = (box.value || []).map((g) => E.findGame(g.id) || g), past = all.filter((g) => g.done || (g.state === 'post' && !/Reporté|Annulé/.test(g.note))), ten = past.slice(-10);
   const g = E.day().value?.find((x) => plays(x) && x.state !== 'post') || E.soon()?.find((x) => plays(x) && x.state !== 'post') || all.find((x) => plays(x) && x.state === 'pre' && x.date > Date.now() - 36e5);
   const text = g && (() => { const [us, them] = sides(g), foe = `${us === g.home ? 'vs' : '@'} ${them.name}`; return g.state === 'in' ? `${us.score} - ${them.score} ${foe}` : `${dayWord(g.date)} ${hour(g.date)} ${foe}`; })();
-  const n = inRow(past.map(won));
+  const n = inRow(past.map(won)), end = g?.state !== 'in' && past.at(-1), [mine, foe] = end ? sides(end) : [];
   const good = past.length > 0 && won(past.at(-1)), word = good ? 'victoire' : 'défaite';
   return h('button', { type: 'button', class: 'card f-card', onclick: () => openTeam(t) },
     h('span', { class: 'f-top' }, E.teamBadge(t.abbr), h('span', { class: 'txt' }, h('b', null, t.full), h('small', null, r ? `${C.record(r)}, ${place(r)}` : E.label)), h('span', { class: 'val' }, ten.length ? `${ten.filter(won).length}/${ten.length}` : '')),
+    end && isFresh(end.date) && freshLine(end.date, `${mine === end.home ? 'vs' : '@'} ${foe.name}`, won(end) ? 'good' : 'bad', `${mine.score} - ${foe.score}`),
     box.value ? ten.length > 0 && h('span', { class: 'beads' }, ten.map((x) => h('i', { class: `bead ${won(x) ? 'ok' : 'ko'}` }, won(x) ? 'V' : 'D'))) : box.error ? h('span', { class: 'note' }, 'Chargement impossible, nouvel essai dans un instant') : h('span', { class: 'beads' }, Array.from({ length: 10 }, () => h('i', { class: 'bead wait' }))),
     (n > 0 || g) && h('span', { class: 'f-foot' }, n > 0 && h('span', { class: good ? 'good' : 'bad' }, `Série : ${n} ${word}${n > 1 ? 's' : ''}`), g && h('span', { class: g.state === 'in' ? 'onair' : null }, text)));
 }
