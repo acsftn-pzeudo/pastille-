@@ -499,7 +499,7 @@ function linesCard(g, m, open) {
     h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'l-kinds' }, known.map((x) => h('button', { type: 'button', class: 'chip', 'data-k': `l-${x}`, 'aria-pressed': String(x === k), onclick: pick('line', x) }, C.stats[x].chip))),
     h('div', { class: 'picks' }, shown.map((x) => pickLine(x.leg, open, x.sub))),
     list.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'l-more', onclick: pick('lines', true) }, `Voir les ${list.length} joueurs`),
-    h('p', { class: 'note' }, 'La ligne de chaque joueur chez les bookmakers, sur ses 10 derniers matchs, le plus récent à droite. Elle est souvent placée pour passer une fois sur deux : une bonne série ne suffit pas, regarde aussi la chance estimée.'));
+    h('p', { class: 'note' }, 'La ligne de chaque joueur chez les bookmakers, sur ses 10 derniers matchs, le plus récent à droite. Une bonne série ne suffit pas : sur 33 600 lignes de cette saison, ceux qui venaient de la passer au moins 8 fois sur 10 l\'ont repassée 55 fois sur 100, et la cote en tenait déjà compte.'));
 }
 
 // Dans la fiche du match : ses joueurs attendus loin de leur moyenne.
@@ -661,7 +661,7 @@ function people(team, open) {
 function openGame(from, back = null, keep = false) {
   const fresh = () => { day(); return findGame(from.id) || from; };
   shownTab = back?.tab || (began(fresh()) ? 'match' : 'analyse');
-  if (!back) Object.assign(choice, { total: 'both', kind: 'all', shown: 0 });
+  if (!back) Object.assign(choice, { total: 'both', kind: 'all', shown: 0, lines: false, side: '', now: 'both', mix: 0 });
   const open = opener((top) => openGame(from, { tab: shownTab, top }));
   openSheet(matchName(from), () => {
     const g = fresh(), box = began(g) ? watch(g.id) : {}, r = box.value?.state === 'pre' ? null : box.value; // le score arrive parfois avant les stats

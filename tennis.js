@@ -61,9 +61,11 @@ function readScore(score, win) {
 
 const toDate = (n) => new Date(Date.UTC(Math.floor(n / 10000), (Math.floor(n / 100) % 100) - 1, n % 100));
 const serve = (values) => Object.fromEntries(SERVE.map((k, i) => [k, values[i] ?? null]));
+// Les fichiers écrivent « Davis Cup Finals F: RTF vs ITA » ou « Us Open ».
+const cupName = (t) => (/^Davis Cup/i.test(t) ? 'Coupe Davis' : /^(BJK|Billie Jean King|Fed) Cup/i.test(t) ? 'BJK Cup' : t.replace(/^Us Open/, 'US Open'));
 function makeGame({ season, day, exact, tourney, surface, comp, round, opp, oppName, oppRank, win, min, score, me, him }) {
   const r = readScore(score, win);
-  return { season, date: toDate(day), exact, tourney, surface, comp, round, order: ROUNDS[round] || 0, opp: String(opp), oppName, oppRank: oppRank || null, win: Boolean(win), min: min || null, score: r.text, ...r, me: serve(me), him: serve(him) };
+  return { season, date: toDate(day), exact, tourney: cupName(tourney), surface, comp, round, order: ROUNDS[round] || 0, opp: String(opp), oppName, oppRank: oppRank || null, win: Boolean(win), min: min || null, score: r.text, ...r, me: serve(me), him: serve(him) };
 }
 
 /* ---------- Archive publiée avec le site ---------- */
@@ -474,7 +476,7 @@ SPORTS.tennis = {
   axisLabel: (g) => plain(g.oppName).split(/[ -]/).at(-1).slice(0, 3).toUpperCase(),
   lastText: (g) => `à ${g.tourney}, ${when(g)}`,
   tip: (g) => [`contre ${g.oppName}${g.oppRank ? ` (${g.oppRank}e)` : ''}`, `${g.win ? 'victoire' : 'défaite'} ${g.score}`, `${g.tourney}, ${ROUND_NAMES[g.round] || g.round}`, `${SURFACES[g.surface] || ''}, ${when(g)}`],
-  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, `${g.win ? 'V' : 'D'} ${g.score} · ${g.tourney} · ${g.exact && Date.now() - g.date < 2e10 ? dateText(g.date, { timeZone: 'UTC', day: 'numeric', month: 'short' }) : when(g)}`],
+  row: (g) => [`${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, bits([`${g.win ? 'V' : 'D'} ${g.score}`, g.tourney, g.exact && Date.now() - g.date < 2e10 ? dateText(g.date, { timeZone: 'UTC', day: 'numeric', month: 'short' }) : when(g)])],
   headline: [['Bilan', record], ['Aces', mean1('ace')], ['Doubles f.', mean1('df')], ['% 1res b.', mean1('fs')]],
   columns: [
     ['Date', when, true], ['Tournoi', (g) => `${g.tourney}, ${g.round}`, true], ['Adversaire', (g) => `${g.oppName}${g.oppRank ? ` (${g.oppRank})` : ''}`, true],

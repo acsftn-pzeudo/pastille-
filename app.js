@@ -210,8 +210,12 @@ function visit(key, p, bet, period = null) {
     openPlayer(p.id, bet ? { stat: bet.stat, n: bet.n, dir: bet.dir, auto: bet.auto } : { ...S.bet, auto: true }, period, p);
   });
 }
+let backAt = 0; // deux touches rapides ne reviennent qu'une fois, sinon la deuxième sort du site
 function goBack() {
-  if (history.state?.from) history.back(); else goTab(S.root);
+  if (Date.now() - backAt < 700) return;
+  if (!history.state?.from) { goTab(S.root); return; }
+  backAt = Date.now();
+  history.back();
 }
 
 /* ---------- Chargement d'un joueur ---------- */
@@ -1376,7 +1380,7 @@ function fromHash() {
   openPlayer(id, { stat: chosen, n, dir: q.get('sens') === 'under' && !known[chosen].fixed ? 'under' : 'over' }, q.get('p'), recentsOf(asked).find((p) => p.id === id));
 }
 history.scrollRestoration = 'manual';
-addEventListener('popstate', (e) => { if (e.hasUAVisualTransition) fromHash(); else move(S.player ? 'pop' : 'push', fromHash); });
+addEventListener('popstate', (e) => { backAt = 0; if (e.hasUAVisualTransition) fromHash(); else move(S.player ? 'pop' : 'push', fromHash); });
 darkMode.addEventListener('change', render);
 // Scores en direct tant que l'écran est ouvert.
 const tick = () => {
