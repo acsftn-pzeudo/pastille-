@@ -148,7 +148,7 @@ function forecast(g, m, p, k) {
   let mean = rate(k);
   if (k === 'g') {
     const all = (s) => total(p.games.map((x) => x[s])) + (last ? last[s] * last.n : 0);
-    mean = 0.3 * mean + 0.7 * rate('sog') * ((all('g') + (300 * usual.g) / usual.sog) / (all('sog') + 300));
+    mean = 1.06 * (0.3 * mean + 0.7 * rate('sog') * ((all('g') + (300 * usual.g) / usual.sog) / (all('sog') + 300))); // 1,06 : sur 6 700 matchs de joueurs, le calcul seul annonçait un peu trop bas
   }
   const lately = p.games.slice(-5), shots = k === 'sog';
   mean *= (total(lately.map((x) => x.min)) / lately.length / rate('min')) ** (shots ? 0.6 : 1);
@@ -437,7 +437,7 @@ return {
 
   solo: 'g',
   soloTitle: 'Buteurs les plus probables',
-  rare: { g: 'Marquer reste rare, même pour les meilleurs : en rejouant 63 jours de cette saison, les 5 premiers buteurs du jour marquaient 39 % du temps.' },
+  rare: { g: 'Marquer reste rare, même pour les meilleurs : en rejouant 58 jours de cette saison, les 5 premiers buteurs du jour marquaient 43 % du temps, pour 42 % annoncés.' },
   tops: { pts: ['offensive', 'points'], g: ['offensive', 'goals'], a: ['offensive', 'assists'], sog: ['offensive', 'shotsTotal'], sv: ['defensive', 'saves'], won: ['general', 'wins'] },
   topValue: (p) => String(p.value),
   topBet: (k, p) => ({ stat: k, n: k === 'won' ? 1 : Math.max(1, Math.floor(p.value / (p.games || 1))), dir: 'over' }),
@@ -450,8 +450,8 @@ return {
   ],
   duel: [['Buts marqués', 'own', 'g', 1], ['Buts encaissés', 'opp', 'g', -1], ['Tirs cadrés', 'own', 'sog', 1], ['Tirs subis', 'opp', 'sog', -1], ['Supériorités réussies', 'own', 'pp', 1, ' %'], ['Infériorités tenues', 'own', 'pk', 1, ' %']],
   method: 'Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent, de l\'équipe en face et, dès qu\'elles sortent, des lignes des bookmakers (points, passes, tirs). Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute. Même à 80 %, ça rate 1 fois sur 5.',
-  serieNote: 'En rejouant un mois de cette saison, ces paris passaient à 69 % pour 68 % annoncés.',
-  claim: 'En rejouant 63 jours de cette saison, les 10 premiers paris de la liste passaient à 83 % en Prudent, 77 % en Moyen et 65 % en Osé.',
+  serieNote: 'En rejouant 58 jours de cette saison, ces paris passaient à 64 % pour 63 % annoncés.',
+  claim: 'En rejouant 58 jours de cette saison, les 10 premiers paris de la liste passaient à 86 % en Prudent, 74 % en Moyen et 70 % en Osé.',
 
   win,
   preview: (g) => (g.line ? `${dec(expected(g).total)} buts attendus` : null),
