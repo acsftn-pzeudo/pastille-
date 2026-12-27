@@ -394,6 +394,11 @@ option { color: var(--ink); background: var(--card); }
 .winner button:active { transform: scale(.97); }
 .winner span:not(.crest, .ava) { max-width: 100%; margin-top: 5px; font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .winner b { font-size: 28px; line-height: 1.15; letter-spacing: -.03em; }
+.winner.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.winner.three button { padding: 9px 4px 10px; }
+.winner.three span { margin-top: 0; font-size: 14px; }
+.winner.three b { font-size: 22px; }
+.sub { margin: 4px 0 -4px; font-size: 16px; font-weight: 600; }
 .winner small { font-size: 13px; color: var(--ink-2); }
 .winner [aria-pressed="true"] { background: var(--card); box-shadow: inset 0 0 0 2px var(--tint); }
 .winner [aria-pressed="true"] b { color: var(--tint); }

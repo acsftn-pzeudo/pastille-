@@ -170,13 +170,13 @@ function chance({ mean, spread }, n) {
 /* ---------- Buts et vainqueur d'un match ----------
    Tous les scores possibles, buts attendus h et a, en partant du score sh - sa. À égalité, la prolongation ou les tirs
    au but ajoutent un but. Les égalités sont un peu plus fréquentes que le hasard (1,3) : les équipes assurent le point. */
-function scores(h, a, sh = 0, sa = 0) {
+function scores(h, a, sh = 0, sa = 0, even = 1.3) {
   const law = (m) => { const out = [Math.exp(-m)]; for (let i = 1; i < 15; i += 1) out.push((out[i - 1] * m) / i); return out; };
   const H = law(h), A = law(a), out = { both: [], home: [], away: [], win: 0 }, gap = {};
   const put = (k, n, p) => { out[k][n] = (out[k][n] || 0) + p; };
   let sum = 0;
   H.forEach((ph, i) => A.forEach((pa, j) => {
-    const x = sh + i, y = sa + j, tie = x === y, p = ph * pa * (tie ? 1.3 : 1);
+    const x = sh + i, y = sa + j, tie = x === y, p = ph * pa * (tie ? even : 1);
     sum += p;
     put('both', x + y + (tie ? 1 : 0), p);
     if (tie) { put('home', x, p / 2); put('home', x + 1, p / 2); put('away', y, p / 2); put('away', y + 1, p / 2); } else { put('home', x, p); put('away', y, p); }
@@ -195,7 +195,9 @@ function scores(h, a, sh = 0, sa = 0) {
     for (let k = Math.max(-25, n); k <= 25; k += 1) if (k) s += side(k);
     return s / sum;
   };
-  return { win: out.win / sum, margin, least, mean: (k) => out[k].reduce((s, p, i) => s + i * p, 0) / sum };
+  const sixty = { home: 0, draw: 0, away: 0 }; // le score à la 60e minute, avant toute prolongation
+  for (const [k, p] of Object.entries(gap)) sixty[k > 0 ? 'home' : k < 0 ? 'away' : 'draw'] += p / sum;
+  return { win: out.win / sum, sixty, margin, least, mean: (k) => out[k].reduce((s, p, i) => s + i * p, 0) / sum };
 }
 // Buts attendus : on cherche ceux qui redonnent la ligne et les cotes des bookmakers. Sans cotes, le total moyen de la
 // ligue (la force des équipes ne prédit pas mieux le total, testé) partagé selon l'attaque et la défense de chacun.
@@ -291,7 +293,9 @@ function read(data, r, sides, status) {
     return [t.homeAway, { sog: n('shotsTotal'), pp: n('powerPlayGoals'), pps: n('powerPlayOpportunities'), fo: Math.round(n('faceoffPercent')), hits: n('hits'), blk: n('blockedShots'), pim: n('penaltyMinutes'), gv: n('giveaways') }];
   }));
   const note = r.note || (r.state === 'in' && end ? clock({ ...status, period: end.period.number, displayClock: '' }, po) : '');
-  return { at, po, players, goals: list, teams: { ...r.teams, ...both }, note };
+  const extra = Math.max(status.period || 0, end?.period.number || 0, r.lines?.home.length || 0) > 3; // prolongation : égalité à la 60e minute
+  const sixty = extra ? 'draw' : done ? (r.home > r.away ? 'home' : 'away') : null;
+  return { at, po, sixty, players, goals: list, teams: { ...r.teams, ...both }, note };
 }
 // Les buts, l'un après l'autre.
 function story(g, r, open) {
@@ -351,6 +355,7 @@ function finish(x, minutes, gap, need) { // chance de finir avec au moins need
   return c;
 }
 function chanceNow(leg, r) {
+  if (leg.t === 'r') return sixtyNow(leg, r);
   if (leg.p == null || r?.state !== 'in') return null;
   const up = leg.dir === 'over', need = up ? leg.n : leg.n + 1, first = up ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
   const extra = r.at >= 3600, f = Math.min(1, r.at / 3600), span = r.po ? 1200 : 300;
@@ -390,6 +395,17 @@ function chanceNow(leg, r) {
   return up ? c : 1 - c;
 }
 const margin = (e, g, n) => scores(e.h, e.a).margin(n);
+// 1 N 2 au bout des 60 minutes. Sur 4 500 matchs en quatre saisons, 22 sur 100 vont en prolongation : 1,5 redonne cette part.
+const sixty = (e) => scores(e.h, e.a, 0, 0, 1.5).sixty;
+function sixtyNow(leg, r) {
+  if (leg.p == null || r?.state !== 'in') return null;
+  if (r.sixty) return Number(r.sixty === leg.who);
+  const draw = leg.who === 'draw', f = Math.min(1, r.at / 3600), [us, them] = leg.who === 'away' ? [r.away, r.home] : [r.home, r.away];
+  const x = draw ? 0.5 : solve(`r|${leg.p}`, 0.05, 0.95, (v) => scores(6.1 * v, 6.1 * (1 - v), 0, 0, 1.5).sixty.home < leg.p), left = (1 - f) * (1 + 0.1 * early(f)), late = part((f - 0.6) / 0.25);
+  const soon = late < 1 ? scores(6.1 * x * left, 6.1 * (1 - x) * left, us, them, 1 + 0.5 * (1 - f)).sixty : null, end = late > 0 ? unfold(x, 60 * (1 - f), us - them) : null;
+  const won = end && [...end.p].reduce((a, [d, v]) => a + (d > 0 ? v : 0), 0);
+  return (soon ? (1 - late) * soon[draw ? 'draw' : 'home'] : 0) + (end ? late * (draw ? end.tie : won) : 0);
+}
 function win(g, r, state) {
   if (state === 'pre') return g.win ? { home: g.win, text: 'Chance de gagner, selon les cotes' } : null;
   if (state !== 'in' || !r) return null;
@@ -409,13 +425,14 @@ const RIVALS = { 'sog,sv': 0.26 }; // plus il y a de tirs, plus le gardien d'en 
 
 return {
   stats: STATS, lines: LINES, market: MARKET, picks: ['sog', 'pts', 'g', 'a', 'sv'], averages: ['pts', 'sog', 'sv'], positions: POSITIONS, time: 'toi',
-  margin, edges: () => [-2, -1, 2, 3, 4], edge: 1,
+  margin, sixty, edges: () => [-2, -1, 2, 3, 4], edge: 1,
   // Lien de chaque stat avec l'écart de son équipe et avec le total du match, puis entre deux joueurs (557 matchs).
   pull: { g: [0.24, 0.22], a: [0.29, 0.28], pts: [0.37, 0.35], ppp: [0.18, 0.24], sog: [0.03, 0.05], sv: [0.15, 0] },
   split: [0.73, 0.68],
   liveNote: 'Testé sur 557 matchs rejoués : 75 % annoncé, 76 % en vrai.',
   mixNote: 'Sur 296 matchs rejoués, les combinés annoncés à 33 % sont passés 38 fois sur 100.',
   mates: (a, b, same) => (same ? MATES : RIVALS)[[a, b].sort().join()],
+  sixtyNote: 'Le résultat à la fin du troisième tiers. Une égalité à ce moment-là est un nul, même si une équipe gagne ensuite en prolongation : regarde bien quelle règle suit ton bookmaker.',
   issueNote: 'D\'après la cote des bookmakers, prolongation et tirs au but compris. Sur les 557 matchs de la saison, les favoris annoncés à 61 % ont gagné 64 % du temps.',
   row, clock, more, teams, read, regular, forecast, chance, lineup, core, before, total: goals, inks,
   means: goalies,
