@@ -365,7 +365,7 @@ function movesOf(g, m) {
 const moves = (list, up) => list.filter((l) => l.level === 'hausse' && l.gap > 0 === up).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
 const moveLine = (l, open, late) => h('div', { class: 'pick' }, h('button', { type: 'button', class: 'pick-in', onclick: () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n) },
   avatar({ name: l.name, color: l.color, photo: face(l.id) }), h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, `${dec(l.mean)} ${C.stats[l.k].many} attendu${/passes/.test(C.stats[l.k].many) ? 'e' : ''}s`),
-    h('small', null, l.out && h('span', { class: 'maybe' }, l.out), [`${dec(l.avg)} d'habitude`, l.why, late && `${l.foe} ${hour(new Date(l.date))}`].filter(Boolean).map((x) => x.replaceAll(' ', '\u00a0')).join(' · '))),
+    h('small', null, l.out && h('span', { class: 'maybe' }, l.out), bits([`${dec(l.avg)} d'habitude`, l.why, late && `${l.foe} ${hour(new Date(l.date))}`]))),
   h('span', { class: 'x-odds' }, h('b', { class: `num ${l.gap > 0 ? 'good' : 'bad'}` }, `${l.gap > 0 ? '+' : '−'}${Math.round(100 * Math.abs(l.gap))} %`))));
 const moveCard = (title, list, open, late, more, kind = '') => list.length > 0 && h('section', { 'data-k': title }, h('div', { class: 'line head-line' }, h('h2', null, title), more), h('div', { class: 'card' }, h('div', { class: `picks flush ${kind}` }, list.map((l) => moveLine(l, open, late)))));
 // Tous les paris intéressants d'un match : pour chaque joueur et chaque stat, le plus haut seuil à chaque niveau de risque.
@@ -459,7 +459,7 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
   const others = list.filter((p) => !known.includes(p)).sort((a, b) => a.side - b.side || rank(b) - rank(a));
   const row = (p) => {
     const gone = absent(p);
-    return h('div', { class: 'who' }, avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, `${p.team} · ${sub(p)}${p.out ? ` · ${p.out}` : ''}`)),
+    return h('div', { class: 'who' }, avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, bits([p.team, ...sub(p).split(/\s·\s/), !(gone && p.out === 'Absent') && p.out]))),
       h('button', { type: 'button', class: 'switch', role: 'switch', 'data-k': `who-${p.id}`, 'aria-checked': String(!gone), 'aria-label': `${p.name} joue`, onclick: () => flip(p, !gone) }, h('span', { 'aria-hidden': 'true' }, gone ? 'Absent' : 'Joue'), h('i')),
       gone && up(p));
   };
@@ -473,7 +473,7 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
 
 const riskSeg = () => (C.rare[choice.kind] || choice.kind === 'serie' ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
 const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ['serie', 'Séries'], ...kinds().map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
-const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), sub.filter(Boolean).map((x) => x.replaceAll(' ', ' ').replace(/\u00a0(?=\d\d:\d\d$)/, ' ')).join(' · ')], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
+const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), bits(sub)], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
 
 function oversCard(g, m, open) {
   const lines = rankPicks(picksOf(g, m)), shown = lines.slice(0, choice.shown || 6);

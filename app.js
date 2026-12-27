@@ -336,6 +336,8 @@ const s = (tag, props, ...kids) => build(document.createElementNS('http://www.w3
 const $ = (id) => document.getElementById(id);
 const main = $('main');
 const icon = (name, cls = '') => s('svg', { class: `i ${cls}`, 'aria-hidden': 'true' }, s('use', { href: `#i-${name}` }));
+// Infos séparées par des points : chaque info passe à la ligne d'un bloc, sans point oublié au bout.
+const bits = (list) => h('span', { class: 'bits' }, list.filter(Boolean).map((x) => h('span', null, x)));
 // Une photo n'est demandée que lorsqu'on s'en approche : l'accueil en compte des dizaines, presque toutes hors écran.
 const photo = (src, now) => h('img', { alt: '', loading: now ? null : 'lazy', src, decoding: 'async', onerror: (e) => e.target.remove() });
 const small = (src) => src.replace('w=350&h=254', 'w=160&h=116'); // cinq fois plus léger, bien assez pour une pastille
