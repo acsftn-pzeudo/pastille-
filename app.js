@@ -413,15 +413,92 @@ const icon = (name, cls = '') => s('svg', { class: `i ${cls}`, 'aria-hidden': 't
 // Infos séparées par des points : chaque info passe à la ligne d'un bloc, sans point oublié au bout.
 const bits = (list) => h('span', { class: 'bits' }, list.filter(Boolean).map((x) => h('span', null, x)));
 // Une photo n'est demandée que lorsqu'on s'en approche : l'accueil en compte des dizaines, presque toutes hors écran.
-const photo = (src, now) => h('img', { alt: '', loading: now ? null : 'lazy', src, decoding: 'async', onload: (e) => { e.target.dataset.in = ''; }, onerror: (e) => e.target.remove() }); // data-in : arrivée, elle peut couvrir les initiales
+// Photo prise de loin, en pied ou en largeur, et pas déjà recadrée : dans une pastille, on rapproche le visage.
+const far = (img) => { const r = img.naturalHeight / img.naturalWidth; return img.className === 'real' && !/crop/i.test(img.src) && (r >= 1.3 || r <= 0.75); };
+const photo = (src, now) => h('img', { alt: '', loading: now ? null : 'lazy', src, decoding: 'async', onload: (e) => { e.target.dataset.in = far(e.target) ? 'far' : ''; }, onerror: (e) => e.target.remove() }); // data-in : arrivée, elle peut couvrir les initiales
 const small = (src) => src.replace('w=350&h=254', 'w=160&h=116').replace(/^(https:\/\/a\.espncdn\.com)(\/i\/headshots\/tennis\/.+\.png)$/, '$1/combiner/i?img=$2&w=160&h=116'); // cinq fois plus léger, bien assez pour une pastille
+/* ---------- Photos des joueurs de foot ---------- */
+// ESPN n'en donne pas : elles viennent de Wikimedia Commons, trouvées par Wikidata. Un joueur est reconnu à son numéro ESPN,
+// sinon à son nom et à sa date de naissance ensemble (sur 197 joueurs, 70 fois sur 70 la même personne). Au moindre doute, pas de photo.
+const FACES = (() => {
+  const known = new Map(), waiting = new Map(), born = new Map(); // known : numéro → [fichier, ou 0 s'il n'y a pas de photo, date]
+  let timer, rest = 0;
+  const ready = disk.get('foot-visages').then((x) => (x?.v || []).forEach(([id, v]) => known.set(id, v)));
+  const file = (id) => { const x = known.get(id); return x && Date.now() - x[1] < (x[0] ? 60 : 14) * 864e5 ? x[0] : undefined; }; // undefined : à chercher
+  const link = (name, w) => `https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file/${encodeURIComponent(name)}&width=${w}`;
+  const nameOf = (url) => (url ? decodeURIComponent(url.split('FilePath/')[1] || '') || 0 : 0);
+  async function ask(query) {
+    const res = await fetch('https://query.wikidata.org/sparql', { method: 'POST', headers: { Accept: 'application/sparql-results+json' }, body: new URLSearchParams({ query }) });
+    if (!res.ok) throw new Error(`Wikidata ${res.status}`);
+    return (await res.json()).results.bindings;
+  }
+  function settle(id, name) {
+    known.set(id, [name, Date.now()]);
+    waiting.get(id)?.imgs.forEach(({ img, w }) => { if (name) img.src = link(name, w); else img.remove(); });
+    waiting.delete(id);
+    if (name && S.sport === 'foot' && S.player?.id === id) render(); // le crédit de la photo, en bas de la fiche
+  }
+  async function birth(id) {
+    if (!born.has(id)) born.set(id, ((await getJSON(`https://sports.core.api.espn.com/v2/sports/soccer/athletes/${id}`)).dateOfBirth || '').slice(0, 10));
+    return born.get(id);
+  }
+  async function flush() {
+    await ready;
+    for (const id of [...waiting.keys()]) if (file(id) !== undefined) settle(id, file(id));
+    const batch = [...waiting].filter(([, x]) => !x.busy).slice(0, 60);
+    if (!batch.length) return;
+    batch.forEach(([, x]) => { x.busy = true; });
+    try {
+      for (const x of await ask(`SELECT ?id ?img WHERE { VALUES ?id { ${batch.map(([id]) => `"${id}"`).join(' ')} } ?p wdt:P3681 ?id. OPTIONAL { ?p wdt:P18 ?img } }`)) if (waiting.has(x.id.value)) settle(x.id.value, nameOf(x.img?.value));
+      const left = batch.filter(([id]) => waiting.has(id)).map(([id, x]) => [id, x.name.replace(/["\\\n]/g, '')]);
+      if (left.length) {
+        const found = await ask(`SELECT ?n ?b ?img WHERE { VALUES ?n { ${[...new Set(left.map(([, n]) => n))].flatMap((n) => ['fr', 'en', 'mul', 'es', 'de', 'pt'].map((l) => `"${n}"@${l}`)).join(' ')} } ?p rdfs:label|skos:altLabel ?n. ?p wdt:P106 wd:Q937857; wdt:P569 ?b; wdt:P18 ?img. }`);
+        let asked = 0;
+        for (const [id, n] of left) {
+          const same = found.filter((x) => x.n.value === n);
+          if (!same.length) { settle(id, 0); continue; }
+          if (!born.has(id) && (asked += 1) > 12) { waiting.delete(id); continue; } // la suite à la prochaine occasion : pas de rafale
+          const date = await birth(id).catch(() => null);
+          if (date === null) waiting.delete(id); else settle(id, nameOf(date && same.find((x) => x.b.value.slice(0, 10) === date)?.img.value));
+        }
+      }
+      disk.set('foot-visages', [...known].slice(-4000));
+    } catch { rest = Date.now() + 6e4; batch.forEach(([id]) => waiting.delete(id)); } // refusé ou hors ligne : les initiales restent
+    if (waiting.size) timer = setTimeout(flush, 400);
+  }
+  return {
+    // L'image tout de suite si elle est connue ; sinon elle se remplit dès que la photo est trouvée.
+    img(id, name, w, now) {
+      const f = file(id);
+      if (f === 0) return null;
+      const img = photo(f ? link(f, w) : '', now);
+      img.className = 'real';
+      if (!f && Date.now() > rest) {
+        img.removeAttribute('src');
+        const x = waiting.get(id) || waiting.set(id, { name: name || '', imgs: [] }).get(id);
+        x.imgs.push({ img, w });
+        clearTimeout(timer);
+        timer = setTimeout(flush, 120);
+      }
+      return img;
+    },
+    page: (id) => (file(id) ? `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file(id).replace(/ /g, '_'))}` : null),
+    born: (id, date) => { if (date) born.set(id, date.slice(0, 10)); },
+  };
+})();
+// La photo d'un joueur. « foot:123 » désigne un joueur de foot, sa photo est à trouver.
+function portrait(p, big, now) {
+  const src = photoOf(p);
+  if (src?.startsWith('foot:')) return FACES.img(src.slice(5), p.name, big ? 500 : 250, now);
+  return src && photo(big ? src : small(src), now);
+}
 function avatar(p) {
   const color = /^[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '4a5160';
   const [r, g, b] = [0, 2, 4].map((i) => { const v = Number.parseInt(color.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
   const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179; // à ce seuil, noir ou blanc, les initiales gardent toujours un contraste de 4,5
   const words = (p.name || '').split(/[ -]/).filter(Boolean);
   return h('span', { class: 'ava', 'aria-hidden': 'true', style: `--c:#${color};--on:${light ? '#000' : '#fff'}` },
-    words.length > 0 && words[0][0] + (words.length > 1 ? words.at(-1)[0] : ''), photoOf(p) && photo(small(photoOf(p))));
+    words.length > 0 && words[0][0] + (words.length > 1 ? words.at(-1)[0] : ''), portrait(p));
 }
 const update = (fn) => () => { fn(); render(); };
 const chevron = () => icon('next', 'go');
@@ -552,7 +629,7 @@ const personRow = (p, sub, onclick, extra) => h('button', { type: 'button', clas
 const skeletonList = (n) => h('div', { class: 'list', 'aria-label': 'Chargement' }, Array.from({ length: n }, () => h('div', { class: 'item' }, h('i', { class: 'ghost g-dot' }), h('i', { class: 'ghost g-bar' }))));
 const tile = (p, value, unit, onclick, sup) => h('button', { type: 'button', class: 'tile', style: `--team:${deep(p.color)}`, onclick },
   h('span', { class: 't-num num' }, value, sup && h('sup', null, sup)), h('small', null, unit), h('b', null, p.name),
-  h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')), photoOf(p) && photo(photoOf(p)));
+  h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')), portrait(p, true));
 const beadText = (g, st, ok) => (st.fixed ? (ok ? '✓' : '✗') : String(st.get(g)));
 // Le match qui vient de se jouer (moins de 20 h) : au réveil, on voit tout de suite qui a joué et ce que ça a donné.
 const isFresh = (d) => Date.now() - d < 72e6;
@@ -606,7 +683,8 @@ function render() {
   $('back').hidden = !p;
   $('back').lastElementChild.textContent = TABS[S.root];
   document.title = name ? `${name} | CoteCote` : 'CoteCote';
-  const credits = !p && !SPORTS[S.root] ? [] : sport().footer;
+  const credits = !p && !SPORTS[S.root] ? [] : [...sport().footer], source = p && S.sport === 'foot' && FACES.page(p.id);
+  if (source) credits.push(['Photo : auteur et licence', source]);
   $('foot').replaceChildren(...credits.map((x) => (Array.isArray(x) ? h('a', { href: x[1], target: '_blank', rel: 'noopener' }, x[0]) : x)));
   const page = p ? playerView() : S.root === 'suivis' ? followsView() : S.root === 'paris' ? PARIS.view() : homeView();
   page.dataset.k = p ? `${S.sport}-${p.id}` : S.root; // un autre écran repart de zéro, le même se met à jour
@@ -771,7 +849,7 @@ function heroView() {
   const info = p.info ? p.info.filter(Boolean).join(' · ') : shown.team || '';
   return h('header', { class: 'hero', style: `--team:${deep(shown.color)}` },
     p.crest && h('img', { class: 'h-crest', alt: '', src: p.crest, onerror: (e) => e.target.remove() }),
-    h('div', { class: 'h-face' }, photoOf(shown) && photo(photoOf(shown), true)),
+    h('div', { class: 'h-face' }, portrait(shown, true, true)),
     h('div', { class: 'h-text' },
       h('h1', { class: long > 11 ? 'xs' : long > 8 ? 's' : null }, words.length > 1 && h('span', null, words[0]), last),
       h('p', null, p.team && p.info?.[0] && sport().team ? bits([h('button', { type: 'button', class: 'h-team', onclick: () => sport().team(p.team) }, p.info[0]), ...p.info.slice(1)]) : info), p.out && h('span', { class: 'tag' }, p.out)),
@@ -1366,7 +1444,7 @@ function showRecents() {
   results.prepend(h('h3', null, 'Tape un nom, ou directement un pari'), h('div', { class: 'scrollx' }, ideas.map((t) => h('button', { type: 'button', class: 'pill', onclick: () => { input.value = t; input.dispatchEvent(new Event('input')); input.focus(); } }, t))));
   starsShown = starCount();
   results.append(...sportsFirst().filter((key) => SPORTS[key].stars()).flatMap((key) => [h('h3', null, `${TABS[key]}, ${SPORTS[key].starsTitle.toLowerCase()}`),
-    h('div', { class: 'scrollx heads' }, SPORTS[key].stars().map((p) => h('button', { type: 'button', class: 'head', 'aria-label': p.name, onclick: () => visit(key, p, p.bet) }, avatar(p), h('span', null, tail(p.name)))))]));
+    h('div', { class: 'scrollx heads' }, SPORTS[key].stars().map((p) => h('button', { type: 'button', class: 'head', 'aria-label': p.name, onclick: () => visit(key, p, p.bet) }, avatar({ ...p, s: key }), h('span', null, tail(p.name)))))]));
 }
 
 async function lookup(keys, parsed) {

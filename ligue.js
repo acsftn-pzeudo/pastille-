@@ -29,7 +29,7 @@ const big = (text) => text[0].toUpperCase() + text.slice(1);
 const nth = (n) => (n === 1 ? 'le' : `${n}e`);
 
 /* ---------- Joueurs ---------- */
-const face = (id) => (DRAW ? null : `https://a.espncdn.com/combiner/i?img=/i/headshots/${key}/players/full/${id}.png&w=350&h=254`); // pas de photos au football
+const face = (id) => (DRAW ? `foot:${id}` : `https://a.espncdn.com/combiner/i?img=/i/headshots/${key}/players/full/${id}.png&w=350&h=254`); // au football, voir FACES dans app.js
 
 async function searchPlayers(name, signal) {
   const q = encodeURIComponent(name), [sport, code] = base.path.split('/');
@@ -544,7 +544,7 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
   const seen = known.length > 6 && !choice.who ? known.filter((p, i) => i < 5 || flips.has(p.id)) : known; // les plus importants d'abord ; un joueur touché reste toujours visible
   const row = (p) => {
     const gone = absent(p);
-    return h('div', { class: 'who' }, avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, bits([p.team, ...sub(p).split(/\s·\s/), !(gone && p.out === 'Absent') && p.out]))),
+    return h('div', { class: 'who' }, avatar({ photo: face(p.id), ...p }), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, bits([p.team, ...sub(p).split(/\s·\s/), !(gone && p.out === 'Absent') && p.out]))),
       h('button', { type: 'button', class: 'switch', role: 'switch', 'data-k': `who-${p.id}`, 'aria-checked': String(!gone), 'aria-label': `${p.name} joue`, onclick: () => flip(p, !gone) }, h('span', { 'aria-hidden': 'true' }, gone ? 'Absent' : 'Joue'), h('i')),
       gone && up(p));
   };
@@ -1048,7 +1048,7 @@ function home() {
   if (!box.error || box.value) {
     out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(C.tops).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, C.stats[k].chip))),
-      h('div', { class: 'scrollx rail', 'data-rail': `top-${topStat}` }, box.value ? box.value.map((p) => tile(p, C.topValue(p), C.stats[topStat].many, () => visit(key, p, C.topBet(topStat, p), String(CURRENT))))
+      h('div', { class: 'scrollx rail', 'data-rail': `top-${topStat}` }, box.value ? box.value.map((p) => tile({ ...p, s: key }, C.topValue(p), C.stats[topStat].many, () => visit(key, p, C.topBet(topStat, p), String(CURRENT))))
         : [0, 1, 2].map(() => h('div', { class: 'tile ghost' })))));
   }
   out.push(T.strip());

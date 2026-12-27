@@ -314,14 +314,12 @@ async function buildHistory(id) {
 }
 
 /* ---------- Photo : ESPN, si le joueur y est ---------- */
-async function findPhoto(name) {
-  try {
-    const data = await getJSON(`https://site.web.api.espn.com/apis/search/v2?query=${encodeURIComponent(name)}&limit=10&type=player`);
-    const hit = (data.results || []).flatMap((r) => r.contents || []).find((c) => /^s:850~/.test(c.uid || '') && nameKey(c.displayName) === nameKey(name));
-    const id = /~a:(\d+)/.exec(hit?.uid || '')?.[1];
-    return id ? `https://a.espncdn.com/i/headshots/tennis/players/full/${id}.png` : null;
-  } catch { return null; }
+// Les joueurs de tennis qu'ESPN trouve pour ce texte : nom → photo.
+async function photosFor(text, signal) {
+  const data = await getJSON(`https://site.web.api.espn.com/apis/search/v2?query=${encodeURIComponent(text)}&limit=30&type=player`, signal);
+  return new Map((data.results || []).flatMap((r) => r.contents || []).map((c) => [nameKey(c.displayName || ''), /^s:850~.*~?a:(\d+)/.exec(c.uid || '')?.[1]]).filter(([, id]) => id).map(([k, id]) => [k, CIRCUIT.head(id)]));
 }
+const findPhoto = (name) => photosFor(name).then((all) => all.get(nameKey(name)) || null, () => null);
 
 /* ---------- Mise à jour des données ---------- */
 const dayText = (n) => dateText(toDate(n), { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
@@ -427,15 +425,16 @@ SPORTS.tennis = {
   badge: surfaceBadge,
   update: { title: 'Résultats tennis', status, view: updateView, open: () => { feedback = ''; } },
 
-  async search(name) {
+  async search(name, signal) {
     const words = nameKey(name).split(' ').filter(Boolean);
     if (!words.length) return [];
     const now = new Date().getFullYear();
     const score = (p) => p.matches + (p.last >= now - 1 ? 1500 : 0) + (p.best && p.best <= 10 ? 400 : 0) + (words.every((w) => p.key.split(' ').includes(w)) ? 800 : 0);
-    return [...(await loadPeople()).values()]
+    const all = await loadPeople(), list = [...all.values()]
       .filter((p) => { const parts = p.key.split(' '); return words.every((w) => parts.some((x) => x.startsWith(w))); })
-      .sort((a, b) => score(b) - score(a)).slice(0, 10)
-      .map((p) => ({ id: p.id, name: p.name, color: tourColor(p.tour), team: [p.tour.toUpperCase(), p.country, p.last < now - 1 && `jusqu'en ${p.last}`].filter(Boolean).join(' · ') }));
+      .sort((a, b) => score(b) - score(a)).slice(0, 10);
+    const more = list.every((p) => all.numbers.has(p.id)) ? null : await Promise.race([photosFor(name, signal).catch(() => null), new Promise((r) => { setTimeout(r, 900); })]); // sans numéro connu : une seule demande, et on n'attend pas longtemps
+    return list.map((p) => ({ id: p.id, name: p.name, color: tourColor(p.tour), photo: all.numbers.has(p.id) ? CIRCUIT.head(all.numbers.get(p.id)) : more?.get(p.key) || null, team: [p.tour.toUpperCase(), p.country, p.last < now - 1 && `jusqu'en ${p.last}`].filter(Boolean).join(' · ') }));
   },
   games: async (id, y) => (await history(id)).filter((g) => g.season === y),
   // Sous les graphiques d'un joueur : le comparer à un autre.

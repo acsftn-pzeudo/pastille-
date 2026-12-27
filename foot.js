@@ -425,6 +425,7 @@ const NAMES = { g: 'totalGoals', a: 'goalAssists', sh: 'totalShots', sot: 'shots
 const rosterOf = (lg, id, y) => once(`effectif-${lg}-${id}-${y}`, 36e5, () => disk.use(`foot-effectif-${lg}-${id}-${y}`, y < CURRENT ? 26e8 : 108e5, async () => {
   const data = await pooled(`${ROOT}/${lg}/teams/${id}/roster?season=${y}`);
   return (data.athletes || []).flatMap((a) => a.items || [a]).map((a) => {
+    FACES.born(String(a.id), a.dateOfBirth);
     const v = Object.fromEntries((a.statistics?.splits?.categories || []).flatMap((c) => c.stats.map((x) => [x.name, x.value]))), n = v.appearances || 0;
     return [String(a.id), a.displayName, a.position?.abbreviation || '', a.jersey || '', n, n - (v.subIns || 0), ...COLS.slice(2).map((k) => v[NAMES[k]] || 0)];
   });
@@ -628,7 +629,7 @@ function shape(field, { formation, places }) {
 function pitchCard(g, m, open) {
   const w = choice.xi || ORDER[0], side = sideNo(w), info = m.xi[side], all = m.players.filter((p) => p.side === side), net = all.filter((p) => p.kind === 'G' && !absent(p)).slice(0, 1), field = all.filter((p) => p.kind !== 'G' && !absent(p) && !(info.official && p.bench)).slice(0, 10);
   if (field.length < 8) return null;
-  const dot = (p) => h('button', { type: 'button', class: 'pl', 'data-k': `xi-${p.id}`, 'aria-label': `${p.name}, ${p.pos}${info.official ? '' : `, titulaire à ${percent(p.likely)}`}`, onclick: () => open({ id: p.id, name: p.name, color: p.color }, p.kind === 'G' ? 'sv' : p.grp === 'F' ? 'g' : 'sh', p.kind === 'G' ? 3 : 1) }, avatar(p), h('b', null, tail(p.name)), !info.official && h('small', { class: 'num' }, percent(p.likely)));
+  const dot = (p) => h('button', { type: 'button', class: 'pl', 'data-k': `xi-${p.id}`, 'aria-label': `${p.name}, ${p.pos}${info.official ? '' : `, titulaire à ${percent(p.likely)}`}`, onclick: () => open({ id: p.id, name: p.name, color: p.color, photo: `foot:${p.id}` }, p.kind === 'G' ? 'sv' : p.grp === 'F' ? 'g' : 'sh', p.kind === 'G' ? 3 : 1) }, avatar({ ...p, photo: `foot:${p.id}` }), h('b', null, tail(p.name)), !info.official && h('small', { class: 'num' }, percent(p.likely)));
   return h('section', { class: 'card stack' }, h('div', { class: 'line' }, h('h2', null, info.official ? 'Composition officielle' : 'Composition probable'), info.official && info.formation && h('b', { class: 'num' }, info.formation)),
     seg('Équipe', ORDER.map((x) => [x, g[x].name]), w, (v) => pick('xi', v)()),
     h('div', { class: 'pitch', 'data-k': `pitch-${w}` }, [net, ...shape(field, info)].reverse().map((l) => h('div', { class: 'pl-row' }, l.map(dot)))),
@@ -849,7 +850,7 @@ async function open(id) {
   const active = a.active !== false && Boolean(club);
   return {
     player: {
-      id, name: a.displayName, active, color: now ? who(now).color : inks.get(club) || '2a313c', photo: null, team: club, nation: nations.get(id), out: null, kind: keeper ? 'G' : 'S',
+      id, name: a.displayName, active, color: now ? who(now).color : inks.get(club) || '2a313c', photo: `foot:${id}`, team: club, nation: nations.get(id), out: null, kind: keeper ? 'G' : 'S',
       crest: active ? `https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500-dark/${club}.png&w=300&h=300&transparent=true` : null, info: [now?.displayName, a.displayJersey, POSITIONS[a.position?.abbreviation?.[0]] || POSITIONS[groupOf(a.position?.abbreviation)], !active && 'plus en activité'],
     },
     seasons: list, recent: await stamp([...before, ...last]), partial: list.length > (before.length ? 2 : 1),
@@ -865,7 +866,7 @@ async function next(id, team) {
 
 /* ---------- Les données, à la place d'ESPN pour une seule ligue ---------- */
 const scorersOf = async (lg) => {
-  const data = await pooled(`${ROOT}/${lg}/statistics`), list = (name) => (data.stats?.find((x) => x.name === name)?.leaders || []).slice(0, 12).map(({ value, displayValue, athlete: a }) => ({ id: String(a.id), name: a.displayName, color: a.team ? who(a.team).color : '2a313c', photo: null, team: a.team ? (kindOfCup(lg) === 'n' ? french(a.team.displayName) : a.team.displayName) : cupName(lg), value, games: Number(/Matches: (\d+)/.exec(displayValue)?.[1]) || 1 }));
+  const data = await pooled(`${ROOT}/${lg}/statistics`), list = (name) => (data.stats?.find((x) => x.name === name)?.leaders || []).slice(0, 12).map(({ value, displayValue, athlete: a }) => ({ id: String(a.id), name: a.displayName, color: a.team ? who(a.team).color : '2a313c', photo: `foot:${a.id}`, team: a.team ? (kindOfCup(lg) === 'n' ? french(a.team.displayName) : a.team.displayName) : cupName(lg), value, games: Number(/Matches: (\d+)/.exec(displayValue)?.[1]) || 1 }));
   return { g: list('goalsLeaders'), a: list('assistsLeaders') };
 };
 const leaders = () => once('buteurs', 36e5, async () => {
@@ -893,7 +894,7 @@ const own = {
   async tops(k) { return (await leaders()).flatMap((x) => x[k]).sort((a, b) => b.value - a.value || a.games - b.games).slice(0, 12); },
   async team(t) {
     const { events } = await E.schedule(t.id), squad = await squadOf(t.id, before({ events }, new Date()), false);
-    return [...squad.values()].map((p) => ({ id: p.id, name: p.name, color: t.color, photo: null, team: t.name, out: null, pos: POSITIONS[p.pos], kind: p.pos === 'G' ? 'G' : 'S', grp: p.pos, mean: p.tot.n ? p.tot : null })).sort((a, b) => (b.mean?.st || 0) - (a.mean?.st || 0) || (b.mean?.n || 0) - (a.mean?.n || 0));
+    return [...squad.values()].map((p) => ({ id: p.id, name: p.name, color: t.color, photo: `foot:${p.id}`, team: t.name, out: null, pos: POSITIONS[p.pos], kind: p.pos === 'G' ? 'G' : 'S', grp: p.pos, mean: p.tot.n ? p.tot : null })).sort((a, b) => (b.mean?.st || 0) - (a.mean?.st || 0) || (b.mean?.n || 0) - (a.mean?.n || 0));
   },
   async result(gid) {
     const data = await getJSON(`${ROOT}/all/summary?event=${gid}`), r = parse(data), odds = oddsOf(data.pickcenter?.find((x) => x.homeTeamOdds?.moneyLine)), g = E.findGame(gid);
@@ -993,13 +994,13 @@ return {
     firstBet: { stat: 'g', n: 1, dir: 'over' }, aliases: ALIASES,
     special: [[/(?:^|\s)(?:clean ?sheets?|sans encaisser|cage inviolee)(?=\s|$)/, 'cs'], [/(?:^|\s)(?:buteur|marque)(?=\s|$)(?! ou)/, 'g', 1], [/(?:^|\s)(?:passeur)(?=\s|$)/, 'a', 1], [/(?:^|\s)(?:triples?|hat ?trick|coup du chapeau)(?=\s|$)/, 'g', 3], [/(?:^|\s)(?:double)(?=\s|$)/, 'g', 2]],
     nicknames: NICKNAMES, title: 'Football', placeholder: 'Joueur, équipe ou pari', examples: ['Mbappé 2 tirs cadrés', 'Dembélé buteur', 'Hakimi fautes'],
-    footer: ['Données ESPN, match par match depuis 2015-16. Amicaux de clubs exclus. ESPN ne publie ni photos ni blessures au foot. Heure de Paris.'],
+    footer: ['Données ESPN, match par match depuis 2015-16. Amicaux de clubs exclus. ESPN ne publie pas les blessures au foot. Photos : Wikimedia Commons, quand il y en a une. Heure de Paris.'],
     starsTitle: 'Meilleurs buteurs', goal: ['but', 'buts'], bench: 4500, ninety: true, chanceNow, spanOf, spanSay: SPAN, bets, joint, late, mates: undefined, blind: () => false, tiredAt: 3456e5,
     open, games: async (id, y, bare) => { if (!keepers.has(id)) keepers.set(id, S.player?.id === id && S.player.kind === 'G'); const list = await seasonOf(id, y, keepers.get(id)); return bare ? list : stamp(list); }, foe, seasonName,
     async search(name, signal) {
       const words = plain(name).split(/[\s-]+/).filter(Boolean);
       const data = await getJSON(`https://site.web.api.espn.com/apis/search/v2?query=${encodeURIComponent(name)}&limit=50&type=player`, signal);
-      return (data.results || []).flatMap((x) => x.contents || []).map((c) => ({ id: /s:600~a:(\d+)/.exec(c.uid || '')?.[1], name: c.displayName, team: french(c.subtitle || ''), photo: null })).filter((p) => p.id)
+      return (data.results || []).flatMap((x) => x.contents || []).map((c) => ({ id: /s:600~a:(\d+)/.exec(c.uid || '')?.[1], name: c.displayName, team: french(c.subtitle || '') })).filter((p) => p.id).map((p) => ({ ...p, photo: `foot:${p.id}` }))
         .map((p) => ({ p, off: words.filter((w) => !plain(p.name).split(/[\s-]+/).includes(w)).length })).sort((a, b) => a.off - b.off).map((x) => x.p).slice(0, 10); // « Raya » : David Raya avant Rayan
     },
     noData: (name) => `Pas de matchs détaillés pour ${name}. ESPN fournit le match par match à partir de la saison 2015-16.`,
