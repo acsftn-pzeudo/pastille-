@@ -41,6 +41,8 @@ const season = (t) => live(`${key}-saison-${t.id}`, 6e5, async () => {
   const [data, teams] = await Promise.all([E.schedule(t.id), book()]);
   return data.events.map((e) => E.gameFrom(e, teams)).filter(Boolean);
 });
+// Série en cours, du plus ancien au plus récent. Comptée sur les matchs joués : le classement officiel oublie la finale de la Coupe NBA.
+const inRow = (list) => { let n = 0; while (n < list.length && list.at(-1 - n) === list.at(-1)) n += 1; return n; };
 const mean = (list) => list.reduce((a, b) => a + b, 0) / (list.length || 1);
 const shortDay = (d) => dateText(d, { weekday: 'short', day: 'numeric', month: 'short' });
 
@@ -77,7 +79,7 @@ function gamesTab(t, r) {
   return [
     last.length > 0 && h('section', { class: 'card stack', 'data-k': 'form' }, h('h2', null, last.length < 10 ? 'Derniers matchs' : 'Les 10 derniers matchs'),
       h('span', { class: 'beads', role: 'img', 'aria-label': `Du plus ancien au plus récent : ${[...last].reverse().map((g) => (won(g) ? 'victoire' : 'défaite')).join(', ')}` }, [...last].reverse().map((g) => h('i', { class: `bead ${won(g) ? 'ok' : 'ko'}` }, won(g) ? 'V' : 'D'))),
-      r && h('dl', { class: 'facts' }, fact('Domicile', r.home), fact('Extérieur', r.road), fact('Série', r.run))),
+      r && h('dl', { class: 'facts' }, fact('Domicile', r.home), fact('Extérieur', r.road), fact('Série', last.length ? `${inRow(past.map(won).reverse())} ${won(past[0]) ? 'V' : 'D'}` : '–'))),
     past.length > 0 && h('section', { class: 'card stack', 'data-k': 'means' }, h('h2', null, `${C.unit} par match`),
       h('div', { class: 'grid4', role: 'table' }, h('div', { role: 'row' }, h('span', { role: 'columnheader' }), ['Marqués', 'Encaissés', 'Total'].map((x) => h('small', { role: 'columnheader' }, x))),
         line('Saison', past), past.length > 14 && line('10 derniers', last), ['Domicile', 'Extérieur'].map((x, i) => { const list = past.filter((g) => (g.home.id === t.id) === !i); return list.length > 4 && line(x, list); })),
@@ -96,8 +98,7 @@ function card(t) {
   const all = (box.value || []).map((g) => E.findGame(g.id) || g), past = all.filter((g) => g.done || (g.state === 'post' && !/Reporté|Annulé/.test(g.note))), ten = past.slice(-10);
   const g = E.day().value?.find((x) => plays(x) && x.state !== 'post') || E.soon()?.find((x) => plays(x) && x.state !== 'post') || all.find((x) => plays(x) && x.state === 'pre' && x.date > Date.now() - 36e5);
   const text = g && (() => { const [us, them] = sides(g), foe = `${us === g.home ? 'vs' : '@'} ${them.name}`; return g.state === 'in' ? `${us.score} - ${them.score} ${foe}` : `${dayWord(g.date)} ${hour(g.date)} ${foe}`; })();
-  let n = 0;
-  while (n < past.length && won(past.at(-1 - n)) === won(past.at(-1))) n += 1;
+  const n = inRow(past.map(won));
   const good = past.length > 0 && won(past.at(-1)), word = good ? 'victoire' : 'défaite';
   return h('button', { type: 'button', class: 'card f-card', onclick: () => openTeam(t) },
     h('span', { class: 'f-top' }, E.teamBadge(t.abbr), h('span', { class: 'txt' }, h('b', null, t.full), h('small', null, r ? `${C.record(r)}, ${place(r)}` : E.label)), h('span', { class: 'val' }, ten.length ? `${ten.filter(won).length}/${ten.length}` : '')),
