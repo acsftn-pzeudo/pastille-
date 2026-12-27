@@ -704,7 +704,9 @@ function liveTab(g, r, open) {
   const duels = C.duels.map(([k, t]) => [k, t, best('away', k), best('home', k)]).filter(([, , a, b]) => a || b);
   const { periods } = C, lines = Math.max(periods.count, r.lines.away.length, r.lines.home.length);
   const cells = (side) => [h('b', null, g[side].abbr), ...Array.from({ length: lines }, (_, i) => h('span', null, r.lines[side][i] ?? '–')), h('b', null, String(r[side]))];
+  const kicks = C.kicks?.(g, r);
   return [
+    r.state !== 'post' && kicks,
     duels.length > 0 && h('section', { class: 'card stack' }, h('h2', null, r.state === 'post' ? 'Les meilleurs' : 'Les meilleurs pour l\'instant'),
       h('div', { class: 'tops' }, duels.map(([k, t, a, b]) => {
         const one = (p, cls) => !p ? h('i') : h('button', { type: 'button', class: `top ${cls}`, 'aria-label': `${p.name}, ${p[k]} ${t.toLowerCase()}`, onclick: () => open(boxPerson(g, p), k, Math.max(1, C.stats[k].get(p))) }, avatar(boxPerson(g, p)), h('b', { class: 'num' }, String(p[k])), h('small', null, tail(p.name)));
@@ -712,6 +714,7 @@ function liveTab(g, r, open) {
       }))),
     nowCard(g, r),
     C.story?.(g, r, open),
+    r.state === 'post' && kicks,
     tipsCard(g, open),
     h('section', { class: 'card stack' }, h('h2', null, periods.title),
       h('div', { class: 'quarters num', style: `--q:${lines}` }, h('span', null, ''), Array.from({ length: lines }, (_, i) => h('small', null, i < periods.count ? String(i + 1) : periods.extra(i - periods.count, r))), h('small', null, 'Total'), cells('away'), cells('home'))),

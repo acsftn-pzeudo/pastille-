@@ -635,6 +635,16 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .goal small { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
 .goal .g-score { flex: none; font-size: 17px; white-space: nowrap; }
 .goal:active { opacity: .6; }
+.kick { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 9px 0; }
+.kick + .kick { border-top: 1px solid var(--line); }
+.kick .crest { --size: 34px; flex: none; }
+.kick .txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.kick small { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+.kick > b { flex: none; min-width: 14px; font-size: 20px; text-align: right; }
+.kick-dots { flex: none; display: grid; grid-template-columns: repeat(var(--n), 14px); gap: 5px; }
+.kick-dots i { width: 14px; height: 14px; border: 2px solid var(--line); border-radius: 50%; }
+.kick-dots .ok { border-color: var(--good); background: var(--good); }
+.kick-dots .ko { border-color: var(--bad); }
 .x-prof { display: grid; gap: 4px; }
 .x-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .x-names .chip { padding: 0 12px; font-size: 14px; }

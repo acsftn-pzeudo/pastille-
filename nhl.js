@@ -281,6 +281,8 @@ function read(data, r, sides, status) {
     if (how === 'power-play') [...by('scorer'), ...by('assister')].forEach((x) => { if (players[x.id]) players[x.id].ppp += 1; });
     return { id: p.id, at: `${p.period.number > 3 ? 'Prol.' : `${PERIODS[p.period.number - 1].slice(0, -6)}`} ${p.clock.displayValue}`, side: sides[p.team?.id], who: by('scorer')[0], from: by('assister'), home: p.homeScore, away: p.awayScore, how: STRENGTH[how] || '' };
   }).filter((x) => x.who && x.side);
+  const kicks = po ? [] : plays.filter((p) => p.period.number === 5 && sides[p.team?.id] && /goal|shot|missed/i.test(p.type?.text)).sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+    .map((p) => ({ side: sides[p.team.id], ok: Boolean(p.scoringPlay), who: p.participants?.find((x) => /scorer|shooter/.test(x.type))?.athlete.displayName || '' }));
   // Le chrono affiché descend de 20:00 à 0:00 ; il est souvent un peu en avance sur le déroulé.
   const left = status.type.name === 'STATUS_IN_PROGRESS' && status.period < 4 ? ice(status.displayClock) : null;
   const at = done ? 3600 : Math.max(end ? spent(end) : 0, left > 0 ? status.period * 1200 - 60 * left : 0);
@@ -295,15 +297,44 @@ function read(data, r, sides, status) {
     const v = Object.fromEntries((t.statistics || []).map((x) => [x.name, Number(x.displayValue)])), n = (k) => v[k] || 0;
     return [t.homeAway, { sog: n('shotsTotal'), pp: n('powerPlayGoals'), pps: n('powerPlayOpportunities'), fo: Math.round(n('faceoffPercent')), hits: n('hits'), blk: n('blockedShots'), pim: n('penaltyMinutes'), gv: n('giveaways') }];
   }));
-  const note = r.note || (r.state === 'in' && end ? clock({ ...status, period: end.period.number, displayClock: '' }, po) : '');
+  const base = r.note || (r.state === 'in' && end ? clock({ ...status, period: end.period.number, displayClock: '' }, po) : '');
+  const note = r.state === 'in' && kicks.length ? `Tirs au but ${netted(kicks, 'away')}-${netted(kicks, 'home')}` : base;
   const extra = Math.max(status.period || 0, end?.period.number || 0, r.lines?.home.length || 0) > 3; // prolongation : égalité à la 60e minute
   const sixty = extra ? 'draw' : done ? (r.home > r.away ? 'home' : 'away') : null;
-  return { at, po, sixty, players, goals: list, teams: { ...r.teams, ...both }, note };
+  return { at, po, sixty, players, kicks, goals: list, teams: { ...r.teams, ...both }, note };
+}
+// Séance de tirs au but : trois tirs par équipe, puis un par un. 27 % des tirs marqués sur les 47 séances de la saison, un peu plus d'habitude.
+const KICK = 0.3;
+const taken = (kicks, side) => kicks.filter((x) => x.side === side);
+const netted = (kicks, side) => taken(kicks, side).filter((x) => x.ok).length;
+function shootout(kicks = []) { // chance que l'équipe à domicile gagne la séance
+  const [nh, na] = [taken(kicks, 'home').length, taken(kicks, 'away').length], end = Math.max(3, nh, na);
+  const go = (us, them, left, foe) => {
+    if (us > them + foe) return 1;
+    if (them > us + left) return 0;
+    if (left) return KICK * go(us + 1, them, left - 1, foe) + (1 - KICK) * go(us, them, left - 1, foe);
+    return foe ? KICK * go(us, them + 1, left, foe - 1) + (1 - KICK) * go(us, them, left, foe - 1) : 0.5;
+  };
+  return go(netted(kicks, 'home'), netted(kicks, 'away'), end - nh, end - na);
+}
+function kicksCard(g, r) {
+  if (!r.kicks?.length) return null;
+  const rounds = Math.max(3, taken(r.kicks, 'home').length, taken(r.kicks, 'away').length), over = r.state === 'post';
+  const row = (side) => {
+    const list = taken(r.kicks, side), names = list.filter((x) => x.ok && x.who).map((x) => tail(x.who));
+    return h('div', { class: 'kick', 'data-k': `kick-${side}` }, teamCrest(g[side]),
+      h('span', { class: 'txt' }, h('b', null, g[side].name), h('small', null, names.length ? `Marqué : ${names.join(', ')}` : 'Aucun tir marqué')),
+      h('span', { class: 'kick-dots', style: `--n:${Math.min(5, rounds)}`, role: 'img', 'aria-label': list.map((x) => (x.ok ? 'marqué' : 'raté')).join(', ') || 'pas encore tiré' },
+        Array.from({ length: rounds }, (_, i) => h('i', { class: list[i] ? (list[i].ok ? 'ok' : 'ko') : null }))),
+      h('b', { class: 'num', 'data-roll': '' }, String(netted(r.kicks, side))));
+  };
+  return h('section', { class: 'card stack', 'data-k': 'kicks' }, h('h2', null, 'Tirs au but'), h('div', { class: 'goals' }, row('away'), row('home')),
+    h('p', { class: 'note' }, over ? `${(r.home > r.away ? g.home : g.away).name} l'emporte. La séance ne compte que pour un but dans le score.` : 'Trois tirs chacun, puis un par un jusqu\'à ce que l\'un marque et l\'autre non. La séance ne compte que pour un but dans le score.'));
 }
 // Les buts, l'un après l'autre.
 function story(g, r, open) {
   if (!r.goals.length) return null;
-  const shoot = r.state === 'post' && r.lines.home.length > 4 && !r.po && (r.home > r.away ? g.home : g.away);
+  const shoot = r.state === 'post' && r.lines.home.length > 4 && !r.po && !r.kicks?.length && (r.home > r.away ? g.home : g.away);
   return h('section', { class: 'card stack', 'data-k': 'goals' }, h('h2', null, 'Les buts'), h('div', { class: 'goals' }, r.goals.map((x) => h('button', { type: 'button', class: 'goal', 'data-k': `goal-${x.id}`, onclick: () => open(E.boxPerson(g, { ...x.who, side: x.side }), 'g', 1) },
     teamCrest(g[x.side]), h('span', { class: 'txt' }, h('b', null, x.who.name), h('small', null, [x.at, x.how && `en ${x.how}`].filter(Boolean).join(', ')), x.from.length > 0 && h('small', null, `Passes : ${x.from.map((p) => tail(p.name)).join(', ')}`)),
     h('b', { class: 'num g-score' }, `${x.away} - ${x.home}`)))),
@@ -365,7 +396,8 @@ function chanceNow(leg, r) {
   let c;
   if (leg.t === 'w') {
     const [us, them] = leg.who === 'home' ? [r.home, r.away] : [r.away, r.home];
-    if (extra) c = us === them ? (need === 1 ? 0.5 : Number(need < 1)) : Number(us - them >= need); // en prolongation, un but d'écart à la fin
+    const toss = shootout(r.kicks);
+    if (extra) c = us === them ? (need === 1 ? (leg.who === 'home' ? toss : 1 - toss) : Number(need < 1)) : Number(us - them >= need); // en prolongation, un but d'écart à la fin
     else {
       const x = solve(`w|${need}|${first}`, 0.05, 0.95, (v) => scores(6.1 * v, 6.1 * (1 - v)).margin(need) < first), left = (1 - f) * (1 + 0.1 * early(f));
       const late = part((f - 0.6) / 0.25); // le calcul de fin de match prend le relais pendant le troisième tiers
@@ -375,7 +407,7 @@ function chanceNow(leg, r) {
     const { who, reg } = leg, here = who === 'both' ? r.home + r.away : r[who], fn = reg ? 'flat' : 'least', even = reg ? 1.5 : 1.3;
     if (here >= need) c = 1;
     else if (reg && extra) c = 0;
-    else if (extra) c = here + 1 < need ? 0 : who === 'both' ? 1 : 0.5; // un seul but, il finit le match
+    else if (extra) c = here + 1 < need ? 0 : who === 'both' ? 1 : who === 'home' ? shootout(r.kicks) : 1 - shootout(r.kicks); // un seul but, il finit le match
     else {
       const law = (x) => (who === 'both' ? scores(x / 2, x / 2, 0, 0, even) : scores(x, 3.05, 0, 0, even))[fn](who === 'both' ? who : 'home', need);
       const x = solve(`${who}|${need}|${first}|${reg || ''}`, 0.2, 15, (v) => law(v) < first), left = (1 - f) * (1 + 0.1 * early(f));
@@ -414,7 +446,7 @@ function sixtyNow(leg, r) {
 function win(g, r, state) {
   if (state === 'pre') return g.win ? { home: g.win, text: 'Chance de gagner, selon les cotes' } : null;
   if (state !== 'in' || !r) return null;
-  if (r.at >= 3600) return r.home === r.away ? { home: 0.5, text: 'Chance de gagner, estimée' } : null;
+  if (r.at >= 3600) return r.home === r.away ? { home: shootout(r.kicks), text: 'Chance de gagner, estimée' } : null;
   const e = expected(g), f = r.at / 3600, left = (1 - f) * (1 + 0.1 * early(f));
   return { home: Math.min(0.995, Math.max(0.005, scores(e.h * left, e.a * left, r.home, r.away).win)), text: 'Chance de gagner, estimée' };
 }
@@ -482,6 +514,7 @@ return {
   duels: [['pts', 'Points'], ['sog', 'Tirs'], ['sv', 'Arrêts']],
   versus: [['sog', 'Tirs cadrés', ''], ['pp', 'Buts en supériorité', ''], ['pps', 'Supériorités obtenues', ''], ['fo', 'Mises au jeu gagnées', '%'], ['hits', 'Mises en échec', ''], ['blk', 'Tirs bloqués', ''], ['gv', 'Palets perdus', '', true], ['pim', 'Minutes de pénalité', '', true]],
   story,
+  kicks: kicksCard,
   box: [
     { title: 'Joueur', keep: (p) => p.kind !== 'G', sort: (a, b) => b.pts - a.pts || b.g - a.g || b.sog - a.sog || b.min - a.min, cols: [['Pts', 'pts'], ['B', 'g'], ['P', 'a'], ['Tirs', 'sog']], sub: (p) => `${p.toi} min${p.out ? ', exclu' : ''}`, say: (p) => `${p.pts} points, ${p.g} buts, ${p.a} passes, ${p.sog} tirs, ${p.toi} minutes`, bet: () => ['pts', 1] },
     { title: 'Gardien', keep: (p) => p.kind === 'G', sort: (a, b) => b.min - a.min, cols: [['Arr', 'sv'], ['Tirs', 'sa'], ['Enc', 'ga']], sub: (p) => `${p.toi} min${p.out ? ', remplacé' : ''}`, say: (p) => `${p.sv} arrêts sur ${p.sa} tirs, ${p.toi} minutes`, bet: (p) => ['sv', Math.max(1, p.sv)] },
