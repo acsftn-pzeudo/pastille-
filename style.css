@@ -121,6 +121,7 @@ button.field:active { background: var(--press); }
 button.item:active, .item[aria-selected="true"] { background: var(--fill); }
 .ava { --size: 40px; position: relative; flex: none; width: var(--size); height: var(--size); border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--c); color: var(--on); font-size: calc(var(--size) * .36); font-weight: 600; }
 .ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--c); }
+@media (prefers-color-scheme: dark) { .ava::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); } } /* équipes noires sur fond noir */
 .glyph { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--fill); color: var(--tint); }
 .tag { flex: none; padding: 4px 9px; border-radius: 8px; background: var(--warn-fill); color: var(--warn); font-size: 13px; font-weight: 600; line-height: 1.2; }
 .onair { color: var(--good-ink) !important; font-weight: 600; }
@@ -182,6 +183,7 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 .crest { --size: 40px; flex: none; position: relative; display: grid; place-items: center; width: var(--size); height: var(--size); font-size: 12px; font-weight: 700; }
 .crest img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .crest:has(img) { color: transparent; }
+.crest.white img { filter: brightness(0) invert(1); }
 .court { border-radius: 12px; color: #fff; font-size: 12px; background: #5b6170; }
 .court.s-H { background: #2566ad; }
 .court.s-C { background: #b4501f; }

@@ -54,7 +54,7 @@ function readScore(score, win) {
     text: sets.map((x) => (x.super ? `[${x.a}-${x.b}]` : `${x.a}-${x.b}${x.tie ? `(${x.tie})` : ''}`)).join(' ') + (ret ? ' ab.' : ''),
     gw: sum((x) => (x.super ? 0 : x.a)), gl: sum((x) => (x.super ? 0 : x.b)),
     sw: sum((x, i) => (done(x, i) && x.a > x.b ? 1 : 0)), sl: sum((x, i) => (done(x, i) && x.b > x.a ? 1 : 0)),
-    tb: sum((x) => (!x.super && x.tie !== undefined ? 1 : 0)),
+    tb: sum((x) => (!x.super && (x.tie !== undefined || (Math.max(x.a, x.b) === 7 && x.a + x.b === 13)) ? 1 : 0)), // « 7-6 » sans le détail en est un aussi
     s1: done(sets[0], 0) ? Number(sets[0].a > sets[0].b) : null, ret,
   };
 }

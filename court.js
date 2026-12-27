@@ -182,6 +182,7 @@ function day() {
     count > room && h('button', { type: 'button', class: 'more', 'data-k': 'tm-all', onclick: () => { view.all = true; render(); } }, `Voir les ${count} matchs`));
 }
 // Les paris les plus sûrs du jour, un par match. Calculés par petits paquets pour ne pas bloquer l'écran.
+let lastTips = {}; // un match commence, la liste se recalcule : en attendant, on garde l'ancienne sans ce match
 function tips() {
   const list = (CIRCUIT.day(view.tour, view.off).value || []).flatMap((e) => e.m.filter((m) => m.st === 'pre' && !m.how && !late(m)).map((m) => [e, m]));
   if (!list.length || !facts(view.tour).value) return null;
@@ -190,12 +191,15 @@ function tips() {
     for (const [i, [e, m]] of list.entries()) { out.push(...tipsOf(e, m)); if (i % 6 === 5) await new Promise((r) => { setTimeout(r); }); }
     return out;
   });
-  const perMatch = (level) => { const seen = new Set(); return (box.value || []).filter((l) => l.level === level).sort((a, b) => b.p - a.p).filter((l) => !seen.has(l.gid) && seen.add(l.gid)); };
+  const kept = `${view.tour}|${view.off}`, ids = new Set(list.map(([, m]) => m.i));
+  if (box.value) lastTips = { ...lastTips, [kept]: box.value };
+  const all = box.value || (lastTips[kept] || []).filter((l) => ids.has(l.gid.split('-')[2]));
+  const perMatch = (level) => { const seen = new Set(); return all.filter((l) => l.level === level).sort((a, b) => b.p - a.p).filter((l) => !seen.has(l.gid) && seen.add(l.gid)); };
   // Au bilan : seulement ce que le score permet de vérifier (pas les aces).
   if (box.value && !view.off) BILAN.keep(`tennis-${view.tour}`, CIRCUIT.localDay(0).toLocaleDateString('en-CA'), Object.fromEntries(Object.keys(CEILING).map((x) => [x, perMatch(Number(x)).filter((l) => !inBet.blind(l.k))])), CIRCUIT.day(view.tour, 0).value.every((e) => e.m.every((m) => m.st === 'pre')));
   const top = perMatch(view.level), shown = top.slice(0, view.tips ? 40 : 5);
   return h('section', { 'data-k': 'tennis-tips' }, h('h2', null, view.off ? 'Paris les plus probables' : 'Meilleurs paris du jour'), h('div', { class: 'card stack' }, riskSeg(),
-    !box.value ? skeletonList(3) : shown.length ? h('div', { class: 'picks' }, shown.map((l) => { const hit = find(l.gid); return PARIS.row(l, `${l.match}, ${hit?.m.sure ? hour(new Date(l.date)) : 'heure à venir'}`, () => hit && open(hit.e, hit.m)); })) : h('p', { class: 'empty' }, 'Rien d\'assez probable à ce niveau.')),
+    !box.value && !all.length ? skeletonList(3) : shown.length ? h('div', { class: 'picks' }, shown.map((l) => { const hit = find(l.gid); return PARIS.row(l, `${l.match}, ${hit?.m.sure ? hour(new Date(l.date)) : 'heure à venir'}`, () => hit && open(hit.e, hit.m)); })) : h('p', { class: 'empty' }, 'Rien d\'assez probable à ce niveau.')),
     top.length > shown.length && h('button', { type: 'button', class: 'more', 'data-k': 'tips-more', onclick: () => { view.tips = true; render(); } }, `Afficher les ${top.length} paris`));
 }
 // Entre deux tournois : le programme à venir plutôt qu'un écran vide.

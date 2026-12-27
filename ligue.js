@@ -251,7 +251,8 @@ async function loadTeam(team) {
 }
 
 const logoImg = (abbr, dark) => h('img', { alt: '', loading: 'lazy', src: teamLogo(abbr, dark), onerror: (e) => e.target.remove() });
-const teamBadge = (abbr, dark = darkMode.matches) => h('span', { class: 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, dark));
+// board : sur la couleur de l'équipe. Deux logos s'y perdent (rouge sur rouge, bleu sur bleu) : ils passent en blanc.
+const teamBadge = (abbr, board = false) => h('span', { class: board && ['nba HOU', 'nhl STL'].includes(`${key} ${abbr}`) ? 'crest white' : 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, board || darkMode.matches));
 
 let shownDay = 0; // jour affiché à l'accueil, 0 = aujourd'hui
 const whenWord = (g) => (g.date < Date.now() ? 'Imminent' : dayWord(g.date)); // l'heure est passée, le match va commencer
