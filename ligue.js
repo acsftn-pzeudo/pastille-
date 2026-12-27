@@ -329,6 +329,27 @@ function streakOf(p, k, from, step) {
   const best = out.sort((a, b) => b.rare - a.rare)[0];
   return best?.rare > 2 ? best : null;
 }
+// Les joueurs attendus loin de leur moyenne de la saison, d'après la ligne des bookmakers et les absents.
+// C.moves : la moyenne à partir de laquelle un écart veut dire quelque chose. Une ligne par joueur, son plus gros écart.
+function movesOf(g, m) {
+  if (!m.lines || !C.moves) return [];
+  return m.players.filter((p) => C.regular(p) && !absent(p)).flatMap((p) => {
+    const best = Object.keys(C.moves).filter((k) => m.lines.has(`${p.id}|${k}`)).map((k) => { const f = C.forecast(g, m, p, k), avg = total(p.games.map(C.stats[k].get)) / p.games.length; return { k, f, avg, gap: f.mean / avg - 1 }; })
+      .filter((x) => x.avg >= C.moves[x.k] && Math.abs(x.gap) >= 0.15).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap))[0];
+    if (!best) return [];
+    // La raison, quand elle se voit : un coéquipier important qui manque, ou qui revient.
+    const last = p.games.slice(-10), beside = (q) => last.filter((x) => q.ids.has(x.id)).length / last.length;
+    const star = m.players.filter((q) => q.side === p.side && q.id !== p.id && q.avg.pts >= 12 && (best.gap > 0 ? absent(q) && beside(q) >= 0.4 : !absent(q) && q.games.length >= 5 && beside(q) <= 0.3)).sort((a, b) => b.avg.pts - a.avg.pts)[0];
+    const n = Math.floor(best.avg) + 1, r1 = (v) => Math.round(10 * v) / 10;
+    return [{ level: 'hausse', ...legOf(g, p, best.k, n, 'over', C.chance(best.f, n)), out: p.out, foe: p.side ? `vs ${g.away.name}` : `@ ${g.home.name}`, gap: best.gap, avg: r1(best.avg), mean: r1(best.f.mean), why: star ? `${best.gap > 0 ? 'sans' : 'retour de'} ${tail(star.name)}` : '' }];
+  });
+}
+const moves = (list, up) => list.filter((l) => l.level === 'hausse' && l.gap > 0 === up).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+const moveLine = (l, open, late) => h('div', { class: 'pick' }, h('button', { type: 'button', class: 'pick-in', onclick: () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n) },
+  avatar({ name: l.name, color: l.color, photo: face(l.id) }), h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, `${dec(l.mean)} ${C.stats[l.k].many} attendu${/passes/.test(C.stats[l.k].many) ? 'e' : ''}s`),
+    h('small', null, l.out && h('span', { class: 'maybe' }, l.out), [`${dec(l.avg)} d'habitude`, l.why, late && `${l.foe} ${hour(new Date(l.date))}`].filter(Boolean).map((x) => x.replaceAll(' ', '\u00a0')).join(' · '))),
+  h('span', { class: 'x-odds' }, h('b', { class: `num ${l.gap > 0 ? 'good' : 'bad'}` }, `${l.gap > 0 ? '+' : '−'}${Math.round(100 * Math.abs(l.gap))} %`))));
+const moveCard = (title, list, open, late, more) => list.length > 0 && h('section', { 'data-k': title }, h('div', { class: 'line head-line' }, h('h2', null, title), more), h('div', { class: 'card' }, h('div', { class: 'picks flush' }, list.map((l) => moveLine(l, open, late)))));
 // Tous les paris intéressants d'un match : pour chaque joueur et chaque stat, le plus haut seuil à chaque niveau de risque.
 // C.solo : une stat trop rare pour ces niveaux (marquer un but), classée à part.
 function picksOf(g, m) {
@@ -344,7 +365,7 @@ function picksOf(g, m) {
     const run = streakOf(p, k, from, step);
     if (run) list.push({ ...pari('serie', run.n, C.chance(f, run.n)), run: run.run });
     return k === C.solo ? [...list, pari('solo', from, C.chance(f, from))] : list;
-  }));
+  })).concat(movesOf(g, m));
 }
 // Même match, mêmes absents : inutile de tout recalculer à chaque affichage.
 const ready = new Map();
@@ -421,6 +442,12 @@ function oversCard(g, m, open) {
     h('p', { class: 'note' }, ['La cote affichée est la cote juste : si un bookmaker propose moins, il paie moins que le risque.', C.oddsNote].filter(Boolean).join(' ')));
 }
 
+// Dans la fiche du match : ses joueurs attendus loin de leur moyenne.
+function movesCard(g, m, open) {
+  const list = movesOf(g, m), all = [...moves(list, true), ...moves(list, false)];
+  return all.length > 0 && h('section', { class: 'card stack' }, h('h2', null, 'Au-dessus ou en dessous d\'habitude'), h('div', { class: 'picks' }, all.map((l) => moveLine(l, open))), h('p', { class: 'note' }, C.moveNote));
+}
+
 // Ce que l'équipe d'en face laisse faire plus, ou moins, que les autres.
 function profilesCard(g, m, open) {
   const block = (us, foe, side) => {
@@ -454,7 +481,7 @@ function analysis(g, open) {
   if (!m) return [box.error ? h('p', { class: 'empty' }, 'L\'analyse n\'a pas pu être chargée, réessaie dans un instant.') : [230, 380, 300].map((px) => h('div', { class: 'ghost', style: `height:${px}px` }))];
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
-    totalCard(g, m, results), ...C.lineup(g, m), oversCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
+    totalCard(g, m, results), ...C.lineup(g, m), oversCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
     h('p', { class: 'note' }, C.method),
   ].filter(Boolean);
 }
@@ -621,6 +648,21 @@ function serieSection() {
     h('div', { class: 'card' }, h('div', { class: 'picks flush' }, top.map((l) => pickLine(l, go, pickSub(l))))));
 }
 
+// Les joueurs attendus au-dessus de leur moyenne ce soir, et la liste complète, baisses comprises.
+function moveSection() {
+  const d = day().value && dayPicks();
+  if (!C.moves || !d || !d.games.length || d.done < d.games.length) return null;
+  return moveCard('En hausse ce soir', moves(d.list, true).slice(0, 3), go, true, h('button', { type: 'button', class: 'link', 'data-k': 'all-moves', onclick: () => openMoves() }, 'Tout voir'));
+}
+function openMoves(top = 0) {
+  const open = opener((at) => openMoves(at));
+  openSheet('Attendus ce soir', () => {
+    const { list } = dayPicks(), up = moves(list, true), down = moves(list, false);
+    return [moveCard('En hausse', up, open, true), moveCard('En baisse', down, open, true), !up.length && !down.length && h('p', { class: 'empty' }, 'Personne loin de sa moyenne pour l\'instant.'), h('p', { class: 'note' }, C.moveNote)].filter(Boolean);
+  }, { tall: true });
+  $('sheet-body').scrollTop = top;
+}
+
 /* ---------- Idée de combiné ---------- */
 // Des paris de matchs différents, donc indépendants, dont les chances réunies donnent la cote visée.
 // Peu de paris : chacun coûte la marge du bookmaker. À chance égale, d'abord ceux que le joueur réussit le plus souvent.
@@ -731,7 +773,7 @@ let topStat = null;
 function home() {
   topStat ||= Object.keys(C.tops)[0];
   const box = tops(topStat);
-  const out = [PARIS.now(key), gamesSection(), daySection(), serieSection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
+  const out = [PARIS.now(key), gamesSection(), daySection(), ...(C.moves ? [moveSection()] : []), serieSection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
   if (!box.error || box.value) {
     out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(C.tops).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, C.stats[k].chip))),
@@ -825,7 +867,7 @@ SPORTS[key] = {
   peek,
   started: (gid) => { const g = findGame(gid); return Boolean(g && began(g)); },
   stars: () => { const k = Object.keys(C.tops)[0]; return tops(k).value?.slice(0, 10).map((p) => ({ ...p, bet: C.topBet(k, p) })); },
-  recentsAt: C.solo ? 6 : 5, // les matchs et les paris du jour passent avant « Vus récemment »
+  recentsAt: 6, // les matchs et les paris du jour passent avant « Vus récemment »
   face,
   // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
   tonight(p) {

@@ -245,7 +245,7 @@ const box = {
 };
 
 return {
-  stats: STATS, lines: LINES, market: MARKET, picks: ['pts', 'reb', 'ast', 'tpm', 'pra'], averages: ['pts', 'reb', 'ast'], positions: POSITIONS, time: 'min',
+  stats: STATS, lines: LINES, market: MARKET, moves: { pts: 8, reb: 4, ast: 3 }, picks: ['pts', 'reb', 'ast', 'tpm', 'pra'], averages: ['pts', 'reb', 'ast'], positions: POSITIONS, time: 'min',
   row, clock, teams, read, regular, forecast, chance, lineup, total: points,
   better: (a, b) => a.seed - b.seed || b.w / b.n - a.w / a.n,
   places: (rows) => [['Playoffs', rows.slice(0, 6)], ['Play-in', rows.slice(6, 10)], ['Hors playoffs', rows.slice(10)]],
@@ -268,6 +268,7 @@ return {
   method: 'Les chances viennent des matchs du joueur cette saison (les récents comptent plus), de la défense en face, des absents et, dès qu\'elles sortent, des lignes des bookmakers. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Même à 80 %, ça rate 1 fois sur 5.',
   serieNote: 'En rejouant 47 jours de cette saison, ces paris passaient à 78 % pour 77 % annoncés.',
   claim: 'En rejouant 47 jours de cette saison, les 10 premiers paris de la liste passaient à 91 % en Prudent, 79 % en Moyen et 65 % en Osé.',
+  moveNote: 'D\'après les lignes des bookmakers et les absents. En rejouant 47 jours, les joueurs attendus au moins 25 % au-dessus de leur moyenne de points (10,7) en ont mis 15,0, pour 14,4 prévus.',
   oddsNote: 'Attention : sur 342 matchs vérifiés, jouer les 7 000 cotes qui semblaient trop généreuses aurait quand même fait perdre 4 % des mises.',
 
   win: (g, r, state) => (r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
