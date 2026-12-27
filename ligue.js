@@ -212,9 +212,12 @@ function dayAt(off) {
   return live(`${TODAY}-${code}`, old?.some((g) => g.state === 'in') ? 25e3 : off < 0 ? 36e5 : 6e5, () => loadDay(code));
 }
 const findGame = (gid) => { for (const [k, box] of stock) { const g = k.startsWith(TODAY) && box.value?.find((x) => x.id === gid); if (g) return g; } return null; };
-// Un jour sans aucun match, les paris proposés sont ceux du lendemain.
-const nextOff = () => (day().value?.length === 0 ? 1 : 0);
+// Un jour sans match, ou une fois les matchs de la nuit tous finis, les paris proposés sont ceux du programme suivant.
+const nextOff = () => (day().value?.every((g) => g.state === 'post' || (g.state === 'pre' && g.note)) ? 1 : 0);
 const soon = () => dayAt(nextOff()).value;
+// Ces matchs sont-ils pour demain ? À 8 h du matin, ceux de la nuit suivante sont encore ceux du jour.
+const nightOf = (ms) => new Date(ms - 18e6).toDateString();
+const ahead = () => { const g = nextOff() && soon()?.[0]; return Boolean(g) && nightOf(Number(g.date)) !== nightOf(Date.now()); };
 
 async function loadTops(k) {
   const [group, name] = C.tops[k];
@@ -725,7 +728,7 @@ function dayPicks() {
 }
 const pickSub = (l) => (l.level === 'serie' ? [`${l.run} de suite`, `${l.foe} ${hour(new Date(l.date))}`] : [`${l.foe} ${hour(new Date(l.date))}`, `${l.hits}/${l.played}`]);
 const waiting = (d, n) => [h('p', { class: 'note', role: 'status' }, `Analyse des matchs : ${d.done} sur ${d.games.length}`), track((100 * d.done) / d.games.length), skeletonList(n)];
-const dayTitle = () => `Meilleurs paris ${nextOff() ? 'de demain' : 'du jour'}`;
+const dayTitle = () => `Meilleurs paris ${ahead() ? 'de demain' : 'du jour'}`;
 const allLink = (kind) => h('button', { type: 'button', class: 'link', 'data-k': `day-${kind}`, onclick: () => openDay(null, kind) }, 'Tout voir');
 
 function daySection() {
@@ -737,7 +740,7 @@ function daySection() {
   return h('section', { 'data-k': 'propositions' }, h('div', { class: 'line head-line' }, h('h2', null, dayTitle()), allLink('all')),
     h('div', { class: 'card stack' }, seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()),
       d.done < d.games.length ? waiting(d, 3)
-        : [top.length ? h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))) : h('p', { class: 'empty' }, `Rien d'assez probable à ce niveau ${nextOff() ? 'demain' : 'aujourd\'hui'}.`),
+        : [top.length ? h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))) : h('p', { class: 'empty' }, `Rien d'assez probable à ce niveau ${ahead() ? 'demain' : 'aujourd\'hui'}.`),
           h('p', { class: 'note' }, 'Touche + pour ajouter au ticket. Le pourcentage est la chance estimée, la cote est la cote juste.'),
           d.games.length > 1 && h('button', { type: 'button', class: 'more', 'data-k': 'combo', onclick: () => openCombo() }, 'Idée de combiné')]));
 }
@@ -821,7 +824,7 @@ function openCombo(top = null) {
   openSheet('Idée de combiné', () => {
     const d = dayPicks(), odds = choice.odds || 2, list = d.done === d.games.length && comboOf(d.list, odds, choice.turn), all = list && list.reduce((a, l) => a * l.p, 1);
     return [seg('Cote visée', Object.keys(COMBOS).map((x) => [Number(x), `Cote ${x}`]), odds, (v) => { Object.assign(choice, { odds: v, turn: 0 }); redraw(); }),
-      ...(d.done < d.games.length ? waiting(d, 3) : !list ? [h('p', { class: 'empty' }, `Pas assez de matchs ${nextOff() ? 'demain' : 'aujourd\'hui'} pour viser cette cote.`)] : [
+      ...(d.done < d.games.length ? waiting(d, 3) : !list ? [h('p', { class: 'empty' }, `Pas assez de matchs ${ahead() ? 'demain' : 'aujourd\'hui'} pour viser cette cote.`)] : [
         h('div', { class: 'card' }, h('div', { class: 'picks flush' }, list.map((l) => pickLine(l, open, pickSub(l))))),
         h('div', { class: 'card stack' }, h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance que tout passe'), h('dd', { class: 'num' }, percent(all))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, cote(all)))),
           h('p', { class: 'note' }, `Sur 10 combinés comme celui-là, ${Math.round(10 * all)} passent. Il ne vaut le coup que si ton bookmaker propose plus de ${cote(all)}.`),
@@ -1012,7 +1015,7 @@ SPORTS[key] = {
   },
   // Le pari affiché, pour le match du jour, avant, pendant ou après : null s'il n'y a pas de match, undefined pendant le chargement.
   offer(p, bet) {
-    const g = p.active && p.team && soon()?.find((x) => !(x.state === 'pre' && x.note) && plays(x, p));
+    const mine = (list) => list?.find((x) => !(x.state === 'pre' && x.note) && plays(x, p)), g = p.active && p.team && (mine(soon()) || mine(day().value));
     if (!g) return null;
     const box = match(g), known = box.value?.players.find((x) => x.id === p.id), run = began(g) ? watch(g.id) : {};
     if ((!box.value && !box.error) || (began(g) && !run.value && !run.error)) return undefined;
@@ -1041,7 +1044,7 @@ SPORTS[key] = {
   face,
   // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
   tonight(p) {
-    const g = p?.team && day().value?.find((x) => x.state !== 'post' && plays(x, p));
+    const mine = (list) => list?.find((x) => x.state !== 'post' && plays(x, p)), g = p?.team && (mine(day().value) || (nextOff() && !ahead() && mine(soon())));
     return g ? { gid: g.id, date: g.date, onair: g.state === 'in', text: g.home.id === p.team ? `vs ${g.away.name}` : `@ ${g.home.name}` } : null;
   },
 
