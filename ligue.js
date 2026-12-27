@@ -561,8 +561,11 @@ function nowCard(g, r) {
     const p = Math.min(0.9999, Math.max(1e-4, all ? T.over(e, 'both', n) : lead(e, g, who, n)));
     return C.sport.chanceNow(all ? { t: 'g', who, n, dir: 'over', p } : { t: 'w', who, n, dir: 'over', p }, r);
   };
-  const list = [], far = all ? 160 : 45;
-  for (let n = all ? score + 1 : score - far; n <= score + far; n += 1) {
+  // Premier palier qui n'est pas déjà quasi sûr, trouvé par moitiés : en début de match il est à 180 points du score.
+  const list = [];
+  let from = all ? score + 1 : score - 80, last = score + (all ? 400 : 80);
+  while (from < last) { const mid = Math.floor((from + last) / 2); if (at(mid) < 0.97) last = mid; else from = mid + 1; }
+  for (let n = from; n <= from + 120; n += 1) {
     if (!all && n === 0) continue; // jamais d'égalité à la fin : « au moins 0 » et « victoire » sont le même pari
     const c = at(n);
     if (c < 0.04) break;

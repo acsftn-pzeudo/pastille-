@@ -805,7 +805,7 @@ function resultView(list) {
     recent.length > 0 && h('div', { class: 'form' },
       h('div', { class: 'line' }, h('h3', null, '10 derniers'), h('span', { class: run.good ? 'good' : 'bad' }, `Série : ${streakText(st, run, run.run === recent.length && S.data?.partial ? '+' : '')}`)),
       beads(recent.slice(-10), passes, st),
-      h('p', { class: 'note' }, `Dernier match joué ${sport().lastText(recent.at(-1))}`)),
+      h('p', { class: 'note' }, `Dernier match joué ${sport().lastText(recent.at(-1))}${run.good && best && run.run > best ? '. La série a commencé avant la période affichée.' : ''}`)),
     h('dl', { class: 'facts' },
       st.fixed ? fact(st.words ? 'Défaites' : 'Ratés', String(list.length - hits)) : fact('Moyenne', average(list, st.get)),
       !st.fixed && fact('Mini, maxi', list.length ? `${Math.min(...values)} à ${Math.max(...values)}` : '–'),
