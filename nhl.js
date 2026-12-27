@@ -488,6 +488,8 @@ return {
         headline: [['Arrêts', mean('sv')], ['Encaissés', mean('ga')], ['Arrêtés', share], ['Victoires', sum('won')]],
         columns: E.columns([['Min', (g) => dash(g.toi)], ['Arr', (g) => g.sv], ['Tirs', (g) => g.sa], ['Enc', (g) => g.ga], ['%', (g) => (g.sa ? dec((100 * g.sv) / g.sa) : '–')], ['Rôle', (g) => (g.start ? 'Titulaire' : 'Remplaçant')]]),
         career: [['Vic', sum('won')], ['Arr', mean('sv')], ['Enc', mean('ga')], ['%', share], ['Bl', sum('so')]],
+        foe: (abbr) => SPORTS.nhl.foe(abbr, 'att'),
+        swap: { key: 'def', label: 'Attaque adverse', note: 'Attaques classées selon les buts marqués par match, dans la saison du match.', options: [['all', 'Toutes les attaques'], ['top', '10 meilleures attaques'], ['mid', 'Attaques moyennes'], ['low', '10 moins bonnes attaques']], test: (g, v) => g.att === v },
         extra: { key: 'start', label: 'Rôle', options: [['all', 'Titulaire + remplaçant'], ['yes', 'Titulaire'], ['no', 'Entré en cours de match']], test: (g, v) => (v === 'yes') === g.start },
       },
     },
@@ -496,6 +498,6 @@ return {
 });
 // Un gardien ou un joueur de champ garde tout du hockey, sauf ce qui lui est propre.
 for (const [k, own] of Object.entries(SPORTS.nhl.kinds)) {
-  const { extra, ...rest } = own;
-  SPORTS.nhl.kinds[k] = Object.assign(Object.create(SPORTS.nhl), rest, extra && { filters: [...SPORTS.nhl.filters, extra] });
+  const { extra, swap, ...rest } = own;
+  SPORTS.nhl.kinds[k] = Object.assign(Object.create(SPORTS.nhl), rest, extra && { filters: [...SPORTS.nhl.filters.map((f) => (f.key === swap?.key ? swap : f)), extra] });
 }

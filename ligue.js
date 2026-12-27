@@ -47,7 +47,7 @@ async function searchPlayers(name, signal) {
 // de match depuis ce matin, donc une copie du jour suffit.
 const cache = new Map();
 function loadSeason(id, season, calme = false) {
-  const k = `${id}/${season || 'latest'}`, name = `${key}-log2-${id}-${season || 'latest'}`;
+  const k = `${id}/${season || 'latest'}`, name = `${key}-log3-${id}-${season || 'latest'}`;
   const good = (at) => Date.now() - at < (season && season < CURRENT ? 12e8 : 12e5) || (calme && codeOf(at) === dayCode());
   const hit = cache.get(k);
   if (hit && good(hit.at)) return hit.p;
@@ -65,6 +65,24 @@ function loadSeason(id, season, calme = false) {
   cache.set(k, box);
   return box.p;
 }
+
+// Pour chaque saison, les équipes en trois groupes : les 10 meilleures défenses (def) et attaques (att), les 10 moins bonnes, les autres.
+let ranksNow = null;
+const ranks = (y) => once(`rangs-${y}`, 216e5, () => disk.use(`${key}-rangs-${y}`, y === CURRENT ? 432e5 : 26e8, async () => {
+  const data = await getJSON(`https://site.web.api.espn.com/apis/v2/sports/${base.path}/standings?season=${y}&type=0&level=2`), out = { def: {}, att: {} };
+  const rows = (data.children || []).flatMap((c) => c.standings?.entries || []).map((e) => {
+    const v = (n) => e.stats.find((x) => x.name === n)?.value || 0, n = v('gamesPlayed') || v('wins') + v('losses') + v('otLosses');
+    return { ids: [e.team.id, e.team.abbreviation?.trim()], n, def: v('pointsAgainst') / n, att: -v('pointsFor') / n };
+  });
+  if (rows.length < 20 || rows.some((r) => !(r.n >= 8) || !r.def)) return out; // début de saison : trop tôt pour classer
+  for (const k of ['def', 'att']) rows.sort((a, b) => a[k] - b[k]).forEach((r, i) => r.ids.forEach((id) => { out[k][id] = i < 10 ? 'top' : i >= rows.length - 10 ? 'low' : 'mid'; }));
+  return out;
+})).then((r) => { if (y === CURRENT) ranksNow = r; return r; });
+const stamp = async (games) => {
+  const years = [...new Set(games.map((g) => g.season))], all = await Promise.all(years.map((y) => ranks(y).catch(() => null)));
+  for (const g of games) { const r = all[years.indexOf(g.season)]; g.def = r?.def[g.foe]; g.att = r?.att[g.foe]; }
+  return games;
+};
 
 // Sans saison précisée, ESPN répond 500 pour beaucoup d'anciens (Jordan, Shaq, Iverson).
 // N'importe quelle saison jouée donne la liste complète : on en sonde quelques-unes.
@@ -107,7 +125,7 @@ function parseLog(data) {
         const home = ev.atVs !== '@';
         games.push({
           id: row.eventId, date: new Date(ev.gameDate), season, playoff, home, us: ev.homeTeamId === ev.opponent?.id ? ev.awayTeamId : ev.homeTeamId,
-          opp: ev.opponent?.abbreviation || '?', oppName: ev.opponent?.displayName || ev.opponent?.abbreviation || '?',
+          foe: ev.opponent?.id, opp: ev.opponent?.abbreviation || '?', oppName: ev.opponent?.displayName || ev.opponent?.abbreviation || '?',
           win: ev.gameResult === 'W', tie: ev.gameResult === 'T',
           score: home ? `${ev.homeTeamScore}-${ev.awayTeamScore}` : `${ev.awayTeamScore}-${ev.homeTeamScore}`, ...line,
         });
@@ -934,7 +952,8 @@ SPORTS[key] = {
   search: searchPlayers,
   squads: T.squads,
   team: T.openId,
-  games: (id, y) => loadSeason(id, y).then((log) => log.games),
+  games: async (id, y, bare) => { const [log] = await Promise.all([loadSeason(id, y), bare || ranks(y).catch(() => null)]); return bare ? log.games : stamp(log.games); },
+  foe: (abbr, side = 'def') => ranksNow?.[side][abbr], // le groupe du prochain adversaire
   // Les principaux coéquipiers, et pour chacun les matchs du joueur qu'il a manqués alors qu'il était dans l'équipe (off) ou joués avec lui (on).
   async mates(p, games) {
     const team = (await book()).find((t) => t.id === p.team), years = [...new Set(games.map((g) => g.season))];
@@ -965,7 +984,7 @@ SPORTS[key] = {
         ...C.kindOf?.(a.position?.abbreviation),
       },
       seasons: latest.seasons,
-      recent: [...(previous?.games || []), ...latest.games],
+      recent: await stamp([...(previous?.games || []), ...latest.games]),
       partial: latest.seasons.length > 2, // la série peut remonter avant les deux saisons chargées
     };
   },
@@ -1031,6 +1050,7 @@ SPORTS[key] = {
   filters: [
     { key: 'comp', label: 'Compétition', options: [['all', 'Saison + playoffs'], ['reg', 'Saison régulière'], ['po', base.playoffs]], test: (g, v) => (v === 'po') === g.playoff },
     { key: 'venue', label: 'Lieu', options: [['all', 'Domicile + extérieur'], ['home', 'Domicile'], ['away', 'Extérieur']], test: (g, v) => (v === 'home') === g.home },
+    { key: 'def', label: 'Défense adverse', note: `Défenses classées selon les ${base.path.startsWith('hockey') ? 'buts' : 'points'} encaissés par match, dans la saison du match.`, options: [['all', 'Toutes les défenses'], ['top', '10 meilleures défenses'], ['mid', 'Défenses moyennes'], ['low', '10 moins bonnes défenses']], test: (g, v) => g.def === v },
     { key: 'res', label: 'Résultat', options: [['all', 'Victoires + défaites'], ['w', 'Victoire'], ['l', 'Défaite']], test: (g, v) => !g.tie && (v === 'w') === g.win },
     { key: 'rest', label: 'Repos', options: [['all', 'Tous'], ['no', 'A joué la veille'], ['yes', 'Reposé']], test: (g, v) => (v === 'no') === g.tired },
   ],
