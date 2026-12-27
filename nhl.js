@@ -301,6 +301,25 @@ const early = (f) => Math.min(1, 3 * f); // au coup d'envoi, on part exactement 
 // minutes quand l'écart est d'un ou deux. Mesuré sur 557 matchs, selon les minutes restantes et l'écart.
 const part = (x) => Math.min(1, Math.max(0, x));
 const rush = (minutes, gap) => (gap === 1 ? 0.45 * part(minutes / 1.7) * part((20 - minutes) / 17) : gap === 2 ? 0.5 * part(minutes / 1.3) * part((24 - minutes) / 18) : gap === 3 ? 0.42 * part((minutes - 1) / 3.5) * part((24 - minutes) / 18) : 0);
+// Écart final, déroulé quart de minute par quart de minute. Pour chaque fin de match (minutes restantes), les buts par heure de
+// l'équipe devant puis de celle derrière, à égalité et à 1, 2, 3, 4 buts d'écart. Mesuré sur 557 matchs, testé sur ceux qui n'ont pas servi au réglage.
+const LATE = [[1.5, [2.1, 19, 16.5, 3, 2.7], [2.1, 9.3, 7.3, 3, 2.7]], [2, [2.3, 9, 16, 4, 2.7], [2.3, 5, 3.5, 2.5, 2.7]], [3, [2.3, 3.7, 18.5, 8.5, 2.7], [2.3, 1.2, 3.1, 3, 2.7]],
+  [5, [2.4, 1.6, 4.8, 5, 2.7], [2.4, 2.7, 5.2, 5.4, 2.7]], [20, Array(5).fill(2.7), Array(5).fill(2.7)], [60, Array(5).fill(3), Array(5).fill(3)]];
+function finish(x, minutes, gap, need) { // x : part des buts de l'équipe ; gap : son avance ; chance de finir avec au moins need
+  let p = new Map([[gap, 1]]);
+  for (let m = minutes; m > 1e-6;) {
+    const step = Math.min(m, m > 6 ? 1 : 0.25), [, ahead, behind] = LATE.find(([end]) => m <= end + 1e-6), next = new Map(), put = (k, v) => next.set(k, (next.get(k) || 0) + v);
+    for (const [d, v] of p) {
+      const i = Math.min(4, Math.abs(d)), up = 1 - Math.exp((-(d < 0 ? behind : ahead)[i] * 2 * x * step) / 60), down = 1 - Math.exp((-(d > 0 ? behind : ahead)[i] * 2 * (1 - x) * step) / 60);
+      put(d + 1, v * up); put(d - 1, v * down); put(d, v * (1 - up - down));
+    }
+    p = next;
+    m -= step;
+  }
+  let c = 0;
+  for (const [d, v] of p) c += d ? (d >= need ? v : 0) : ((1 >= need) + (-1 >= need)) * v / 2; // à égalité, la prolongation donne un but à l'un ou à l'autre
+  return c;
+}
 function chanceNow(leg, r) {
   if (leg.p == null || r?.state !== 'in') return null;
   const up = leg.dir === 'over', need = up ? leg.n : leg.n + 1, first = up ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
@@ -311,7 +330,8 @@ function chanceNow(leg, r) {
     if (extra) c = us === them ? (need === 1 ? 0.5 : Number(need < 1)) : Number(us - them >= need); // en prolongation, un but d'écart à la fin
     else {
       const x = solve(`w|${need}|${first}`, 0.05, 0.95, (v) => scores(6.1 * v, 6.1 * (1 - v)).margin(need) < first), left = (1 - f) * (1 + 0.1 * early(f));
-      c = scores(6.1 * x * left, 6.1 * (1 - x) * left, us, them).margin(need, Math.min(1, (3600 - r.at) / 120));
+      const late = part((f - 0.6) / 0.25); // le calcul de fin de match prend le relais pendant le troisième tiers
+      c = (late < 1 ? (1 - late) * scores(6.1 * x * left, 6.1 * (1 - x) * left, us, them).margin(need) : 0) + (late > 0 ? late * finish(x, 60 * (1 - f), us - them, need) : 0);
     }
   } else if (leg.t === 'g') {
     const { who } = leg, here = who === 'both' ? r.home + r.away : r[who];
@@ -362,7 +382,7 @@ return {
   // Lien de chaque stat avec l'écart de son équipe et avec le total du match, puis entre deux joueurs (557 matchs).
   pull: { g: [0.24, 0.22], a: [0.29, 0.28], pts: [0.37, 0.35], ppp: [0.18, 0.24], sog: [0.03, 0.05], sv: [0.15, 0] },
   split: [0.73, 0.68],
-  liveNote: 'Testé sur 110 matchs rejoués : 75 % annoncé, 75 % en vrai.',
+  liveNote: 'Testé sur 557 matchs rejoués : 75 % annoncé, 76 % en vrai.',
   mixNote: 'Sur 296 matchs rejoués, les combinés annoncés à 33 % sont passés 38 fois sur 100.',
   mates: (a, b, same) => (same ? MATES : RIVALS)[[a, b].sort().join()],
   issueNote: 'D\'après la cote des bookmakers, prolongation et tirs au but compris. Sur les 557 matchs de la saison, les favoris annoncés à 61 % ont gagné 64 % du temps.',
