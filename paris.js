@@ -260,7 +260,7 @@ const PARIS = (() => {
     if (st !== 'open') return h('span', { class: 'b-word' }, st === 'void' ? h('b', null, WORDS.void) : WORDS[st]);
     const { going, p } = chanceOfBet(b);
     if (p !== 0 && b.legs.some((l) => follow(l).wait)) return h('span', { class: 'b-word' }, h('b', null, 'À compléter'));
-    if (!going) return h('span', { class: 'b-word' }, WORDS.open);
+    if (!going) return h('span', { class: 'b-word' }, b.legs.every((l) => l.date > Date.now()) ? 'À venir' : WORDS.open);
     if (p === 0) return h('span', { class: 'b-word bad' }, h('b', null, 'Raté'));
     if (p === 1) return h('span', { class: 'b-word good' }, h('b', null, 'C\'est passé'));
     return h('span', { class: 'b-word' }, p == null ? h('span', { class: 'onair' }, 'En direct') : [h('b', { class: 'num strong', 'data-roll': '' }, percent(p)), ' en direct']);

@@ -250,6 +250,7 @@ return {
   profiles: [{ k: 'pts', who: 'Scoreurs', word: 'points' }, { k: 'tpm', who: 'Tireurs à 3 points', word: 'paniers à 3 points' }, { k: 'reb', who: 'Rebondeurs', word: 'rebonds' }, { k: 'ast', who: 'Passeurs', word: 'passes' }, { k: 'stl', who: 'Voleurs de ballon', word: 'interceptions' }, { k: 'blk', who: 'Contreurs', word: 'contres' }],
   duel: [['Points marqués', 'own', 'pts', 1], ['Points encaissés', 'opp', 'pts', -1], ['Rythme', 'own', 'pace', 0], ['Rebonds', 'own', 'reb', 1], ['Passes', 'own', 'ast', 1], ['3 points réussis', 'own', 'tpm', 1]],
   method: 'Les chances viennent des matchs du joueur cette saison (les récents comptent plus), de la défense en face et des absents. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les minutes limitées. Même à 80 %, ça rate 1 fois sur 5.',
+  serieNote: 'En rejouant un mois de cette saison, ces paris passaient à 79 % pour 77 % annoncés.',
   claim: 'En rejouant 48 jours de cette saison, les 10 premiers paris de la liste passaient à 88 % en Prudent, 77 % en Moyen et 64 % en Osé.',
 
   win: (g, r, state) => (r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),

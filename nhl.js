@@ -362,6 +362,7 @@ return {
   ],
   duel: [['Buts marqués', 'own', 'g', 1], ['Buts encaissés', 'opp', 'g', -1], ['Tirs cadrés', 'own', 'sog', 1], ['Tirs subis', 'opp', 'sog', -1], ['Supériorités réussies', 'own', 'pp', 1, ' %'], ['Infériorités tenues', 'own', 'pk', 1, ' %']],
   method: 'Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent et de l\'équipe en face. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute. Même à 80 %, ça rate 1 fois sur 5.',
+  serieNote: 'En rejouant un mois de cette saison, ces paris passaient à 69 % pour 68 % annoncés.',
   claim: 'En rejouant 63 jours de cette saison, les 10 premiers paris de la liste passaient à 83 % en Prudent, 77 % en Moyen et 65 % en Osé.',
 
   win,

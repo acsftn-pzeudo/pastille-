@@ -304,6 +304,18 @@ const legOf = (g, p, k, n, dir, c) => ({
   p: c, u: c != null && p.games ? hitWeights(p, k, dir, c) : null,
 });
 
+// La série en cours la plus étonnante d'un joueur sur une stat : au moins 6 matchs d'affilée, et rare pour lui
+// (moins d'une chance sur sept, vu sa réussite de la saison à ce seuil).
+function streakOf(p, k, from, step) {
+  const values = p.games.map((x) => C.stats[k].get(x)).reverse(), out = [];
+  for (let n = from; n <= 80; n += step) {
+    const run = values.findIndex((v) => !(v >= n)), len = run < 0 ? values.length : run;
+    if (len < 6) break;
+    out.push({ n, run: len, rare: -len * Math.log((values.filter((v) => v >= n).length + 1) / (values.length + 2)) });
+  }
+  const best = out.sort((a, b) => b.rare - a.rare)[0];
+  return best?.rare > 2 ? best : null;
+}
 // Tous les paris intéressants d'un match : pour chaque joueur et chaque stat, le plus haut seuil à chaque niveau de risque.
 // C.solo : une stat trop rare pour ces niveaux (marquer un but), classée à part.
 function picksOf(g, m) {
@@ -316,6 +328,8 @@ function picksOf(g, m) {
       for (let n = from; n <= 80; n += step) { const c = C.chance(f, n); if (c < level) break; best = { n, c }; }
       return best && best.c <= CEILING[level] ? [pari(level, best.n, best.c)] : [];
     });
+    const run = streakOf(p, k, from, step);
+    if (run) list.push({ ...pari('serie', run.n, C.chance(f, run.n)), run: run.run });
     return k === C.solo ? [...list, pari('solo', from, C.chance(f, from))] : list;
   }));
 }
@@ -329,9 +343,9 @@ function picksNow(g, box) {
 const choice = { total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0 };
 const pick = (k, v) => () => { choice[k] = v; if (k !== 'shown') choice.shown = 0; redraw(); };
 // Le meilleur pari de chaque joueur, du plus probable au moins probable.
-function rankPicks(list, kind = choice.kind, level = kind === C.solo ? 'solo' : choice.level) {
+function rankPicks(list, kind = choice.kind, level = kind === C.solo ? 'solo' : kind === 'serie' ? 'serie' : choice.level) {
   const seen = new Set();
-  return list.filter((l) => l.level === level && (kind === 'all' || l.k === kind)).sort((a, b) => b.p - a.p)
+  return list.filter((l) => l.level === level && (kind === 'serie' ? l.p >= 0.5 : kind === 'all' || l.k === kind)).sort((a, b) => (kind === 'serie' && b.run - a.run) || b.p - a.p)
     .filter((l) => !seen.has(l.id) && seen.add(l.id));
 }
 
@@ -381,14 +395,14 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
     h('p', { class: 'note' }, note));
 }
 
-const riskSeg = () => (choice.kind === C.solo ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
-const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ...C.picks.map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
+const riskSeg = () => (choice.kind === C.solo || choice.kind === 'serie' ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
+const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ['serie', 'Séries'], ...C.picks.map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
 const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), sub.filter(Boolean).map((x) => x.replaceAll(' ', ' ').replace(/\u00a0(?=\d\d:\d\d$)/, ' ')).join(' · ')], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
 
 function oversCard(g, m, open) {
   const lines = rankPicks(picksOf(g, m)), shown = lines.slice(0, choice.shown || 6);
   return h('section', { class: 'card stack' }, h('h2', null, 'Over les plus probables'), riskSeg(), kindChips(),
-    lines.length ? h('div', { class: 'picks' }, shown.map((l) => pickLine(l, open, [`${l.hits}/${l.played} cette saison`])))
+    lines.length ? h('div', { class: 'picks' }, shown.map((l) => pickLine(l, open, [l.level === 'serie' ? `${l.run} matchs de suite` : `${l.hits}/${l.played} cette saison`])))
       : h('p', { class: 'empty' }, m.players.some(C.regular) ? 'Rien d\'assez probable avec ces réglages.' : 'Il faut au moins 8 matchs joués cette saison pour estimer.'),
     lines.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'x-more', onclick: pick('shown', 99) }, `Voir les ${lines.length} joueurs`),
     h('p', { class: 'note' }, 'La cote affichée est la cote juste : si un bookmaker propose moins, il paie moins que le risque.'));
@@ -514,7 +528,7 @@ function people(team, open) {
 function openGame(from, back = null, keep = false) {
   const fresh = () => { day(); return findGame(from.id) || from; };
   shownTab = back?.tab || (began(fresh()) ? 'match' : 'analyse');
-  if (!back) Object.assign(choice, { total: 'both', shown: 0 });
+  if (!back) Object.assign(choice, { total: 'both', kind: 'all', shown: 0 });
   const open = opener((top) => openGame(from, { tab: shownTab, top }));
   openSheet(matchName(from), () => {
     const g = fresh(), box = began(g) ? watch(g.id) : {}, r = box.value?.state === 'pre' ? null : box.value; // le score arrive parfois avant les stats
@@ -558,7 +572,7 @@ function dayPicks() {
   if (changed) store.set(base.saved, savedPicks = keepers);
   return { games, failed, done: lists.filter(Boolean).length, list: lists.filter(Boolean).flat() };
 }
-const pickSub = (l) => [`${l.foe} ${hour(new Date(l.date))}`, `${l.hits}/${l.played}`];
+const pickSub = (l) => (l.level === 'serie' ? [`${l.run} de suite`, `${l.foe} ${hour(new Date(l.date))}`] : [`${l.foe} ${hour(new Date(l.date))}`, `${l.hits}/${l.played}`]);
 const waiting = (d, n) => [h('p', { class: 'note', role: 'status' }, `Analyse des matchs : ${d.done} sur ${d.games.length}`), track((100 * d.done) / d.games.length), skeletonList(n)];
 const dayTitle = () => `Meilleurs paris ${nextOff() ? 'de demain' : 'du jour'}`;
 const allLink = (kind) => h('button', { type: 'button', class: 'link', 'data-k': `day-${kind}`, onclick: () => openDay(null, kind) }, 'Tout voir');
@@ -585,13 +599,22 @@ function soloSection() {
     h('div', { class: 'card stack' }, h('div', { class: 'picks' }, top.map((l) => pickLine(l, go, pickSub(l)))), h('p', { class: 'note' }, C.soloNote)));
 }
 
+// Les joueurs du soir qui enchaînent, la plus longue série d'abord.
+function serieSection() {
+  const d = day().value && dayPicks();
+  if (!d || !d.games.length || d.done < d.games.length) return null;
+  const top = rankPicks(d.list, 'serie').slice(0, 3);
+  return top.length > 0 && h('section', { 'data-k': 'serie' }, h('div', { class: 'line head-line' }, h('h2', null, 'En pleine série'), allLink('serie')),
+    h('div', { class: 'card' }, h('div', { class: 'picks flush' }, top.map((l) => pickLine(l, go, pickSub(l))))));
+}
+
 /* ---------- Idée de combiné ---------- */
 // Des paris de matchs différents, donc indépendants, dont les chances réunies donnent la cote visée.
 // Peu de paris : chacun coûte la marge du bookmaker. À chance égale, d'abord ceux que le joueur réussit le plus souvent.
 const COMBOS = { 2: 2, 3: 3, 5: 4 };
 function comboOf(list, odds, turn = 0) {
   const n = COMBOS[odds], want = odds ** (-1 / n), out = [];
-  const near = list.filter((l) => l.level !== 'solo' && !l.out && Math.abs(l.p - want) < 0.05).sort((a, b) => (b.hits + 3) / (b.played + 6) - (a.hits + 3) / (a.played + 6)); // + 3 et + 6 : dix matchs pèsent moins que trente
+  const near = list.filter((l) => typeof l.level === 'number' && !l.out && Math.abs(l.p - want) < 0.05).sort((a, b) => (b.hits + 3) / (b.played + 6) - (a.hits + 3) / (a.played + 6)); // + 3 et + 6 : dix matchs pèsent moins que trente
   const from = near.length ? (turn * n) % near.length : 0;
   for (const l of [...near.slice(from), ...near.slice(0, from)]) if (out.length < n && !out.some((x) => x.gid === l.gid)) out.push(l);
   return out.length === n ? out : null;
@@ -625,7 +648,7 @@ function openDay(top = null, kind = 'all') {
         lines.length ? h('div', { class: 'card' }, h('div', { class: 'picks flush' }, shown.map((l) => pickLine(l, open, pickSub(l))))) : h('p', { class: 'empty' }, 'Rien d\'assez probable avec ces réglages.'),
         lines.length > shown.length && h('button', { type: 'button', class: 'more', 'data-k': 'day-more', onclick: pick('shown', 999) }, `Afficher les ${lines.length} paris`),
         d.failed > 0 && h('p', { class: 'note' }, `${d.failed} match${d.failed > 1 ? 's n\'ont' : ' n\'a'} pas pu être analysé${d.failed > 1 ? 's' : ''}.`)]),
-      h('p', { class: 'note' }, choice.kind === C.solo ? C.soloNote : C.claim)].filter(Boolean);
+      h('p', { class: 'note' }, choice.kind === C.solo ? C.soloNote : choice.kind === 'serie' ? `Au moins 6 matchs de suite, ce qui est rare pour ces joueurs. ${C.serieNote}` : C.claim)].filter(Boolean);
   }, { tall: true });
   if (top != null) $('sheet-body').scrollTop = top;
 }
@@ -695,7 +718,7 @@ let topStat = null;
 function home() {
   topStat ||= Object.keys(C.tops)[0];
   const box = tops(topStat);
-  const out = [PARIS.now(), gamesSection(), daySection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
+  const out = [PARIS.now(), gamesSection(), daySection(), serieSection(), ...(C.solo ? [soloSection()] : []), BILAN.card(key, choice.level)];
   if (!box.error || box.value) {
     out.push(h('section', { 'data-k': 'tops' }, h('h2', null, 'Meilleurs de la saison'),
       h('div', { class: 'scrollx chips', role: 'group', 'aria-label': 'Classer par' }, Object.keys(C.tops).map((k) => h('button', { type: 'button', class: 'chip', 'data-k': `top-${k}`, 'aria-pressed': String(k === topStat), onclick: () => { topStat = k; render(); } }, C.stats[k].chip))),
@@ -789,7 +812,7 @@ SPORTS[key] = {
   peek,
   started: (gid) => { const g = findGame(gid); return Boolean(g && began(g)); },
   stars: () => { const k = Object.keys(C.tops)[0]; return tops(k).value?.slice(0, 10).map((p) => ({ ...p, bet: C.topBet(k, p) })); },
-  recentsAt: C.solo ? 5 : 4, // les matchs et les paris du jour passent avant « Vus récemment »
+  recentsAt: C.solo ? 6 : 5, // les matchs et les paris du jour passent avant « Vus récemment »
   face,
   // Le match du jour de l'équipe du joueur, s'il n'est pas fini.
   tonight(p) {
