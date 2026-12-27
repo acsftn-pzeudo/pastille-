@@ -248,7 +248,8 @@ function open(e, m0) {
       h('div', { class: 'bd-main' }, side(0), h('div', { class: 'bd-mid' }, m.s.length ? h('div', { class: 'bd-sets num' }, h('span', null, sets(m, 0)), h('span', null, sets(m, 1))) : h('b', { class: 'bd-num' }, 'vs')), side(1)),
       winBar(m.p, odds, m.st === 'in' ? 'Chance de gagner en direct, estimée' : 'Chance de gagner, estimée'),
       h('p', { class: 'bd-line' }, [e.name, LONG[m.r], SURFACE[e.surface]].filter(Boolean).join(', ')));
-    return [board, PARIS.on(gidOf(e, m0)), ...fiche(e, m, box)];
+    const list = [PARIS.on(gidOf(e, m0)), ...fiche(e, m, box)].filter(Boolean);
+    return [board, jumps(list), ...list];
   }, { tall: true, kind: 'game' });
 }
 /* ---------- Duel imaginaire : deux joueurs, une surface ---------- */
@@ -269,14 +270,15 @@ async function openDuel(tour = view.tour, first = null) {
       redraw();
     } });
   openSheet('Duel', () => {
-    const { p, surface, five } = duel, e = { id: 'duel', tour, name: '', surface, comp: five ? 'G' : 'I' }, m = { i: `duel${p[0][0]}x${p[1][0]}${surface}${five ? 5 : 3}`, p, at: duel.at, st: 'pre', how: null, sure: false, s: [], win: null, r: null };
+    const { p, surface, five } = duel, list = [], e = { id: 'duel', tour, name: '', surface, comp: five ? 'G' : 'I' }, m = { i: `duel${p[0][0]}x${p[1][0]}${surface}${five ? 5 : 3}`, p, at: duel.at, st: 'pre', how: null, sure: false, s: [], win: null, r: null };
     const box = live(`tennis-match-duel-${tour}-${p[0][0]}-${p[1][0]}`, 9e5, () => pastOf(tour, p, duel.at)), odds = forecast(e, m)?.chance('win', 0, 1);
     const side = (i) => h('button', { type: 'button', class: 'bd-team', 'data-k': `duel-${i}`, 'aria-label': `${p[i][1]}, changer de joueur`, onclick: choose(i) }, avatar(face(p[i], tour)), h('b', null, tail(p[i][1])), h('small', { class: 'swap' }, 'Changer'));
+    list.push(...fiche(e, m, box).filter(Boolean));
     return [h('header', { class: 'board tennis', style: `--a:${deep(color(tour))};--b:${deep(TINT[surface])}` }, h('p', { class: 'bd-state' }, 'Duel imaginaire'),
       h('div', { class: 'bd-main' }, side(0), h('div', { class: 'bd-mid' }, h('b', { class: 'bd-num' }, 'vs')), side(1)), winBar(p, odds, 'Chance de gagner, estimée')),
     seg('Surface', [['H', 'Dur'], ['C', 'Terre'], ['G', 'Gazon']], surface, (v) => { duel.surface = v; redraw(); }),
     tour === 'atp' && seg('Format', [[false, '2 sets gagnants'], [true, '3 sets gagnants']], five, (v) => { duel.five = v; redraw(); }),
-    ...fiche(e, m, box)].filter(Boolean);
+    jumps(list), ...list].filter(Boolean);
   }, { tall: true, kind: 'game' });
 }
 // L'entrée de la page d'accueil.

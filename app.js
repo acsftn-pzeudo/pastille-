@@ -1130,7 +1130,7 @@ $('sheet-body').addEventListener('scroll', (e) => { sheet.classList.toggle('scro
 
 /* Longue fiche : une barre qui reste en haut mène droit à chaque partie, et dit où on en est. */
 const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
-  'Profils qui devraient ressortir': 'Profils', 'Face à face': 'Duel', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
+  'Profils qui devraient ressortir': 'Profils', 'Paris les plus probables': 'Paris', 'Paris proposés avant le match': 'Proposés', 'Le match attendu': 'Attendu', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
 let spot = '', aim = ''; // la partie affichée, celle qu'on vient de toucher
 for (const how of ['pointerdown', 'wheel']) $('sheet-body').addEventListener(how, () => { aim = ''; }, { passive: true });
 function jumps(parts) {
