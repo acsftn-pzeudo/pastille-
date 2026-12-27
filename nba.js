@@ -261,10 +261,13 @@ function chanceNow(leg, r) {
   let c;
   if (leg.t === 'w') {
     const start = solve(`w|${need}|${before}`, need - 60, need + 60, (x) => atLeast(x, GAP, need) < before), now = leg.who === 'home' ? r.home - r.away : r.away - r.home;
-    const more = atLeast(OVERTIME * start, 5.5, need);
-    c = atLeast((1 - 0.35 * left) * now + left * start, wide, need); // une avance prise tôt fond souvent (réglé sur 110 matchs rejoués)
-    c += need > 1 ? extra * more : need < 0 ? -extra * (1 - more) : 0;
-    if (need === 1 && r.win != null) c = (c + (leg.who === 'home' ? r.win : 1 - r.win)) / 2; // vainqueur : moyenne avec le calcul d'ESPN, aussi juste, et cohérente avec les handicaps
+    const at = (n) => { // chance de finir avec au moins n d'avance, prolongation comprise
+      const more = atLeast(OVERTIME * start, 5.5, n), base = atLeast((1 - 0.35 * left) * now + left * start, wide, n); // une avance prise tôt fond souvent (réglé sur 110 matchs rejoués)
+      return base + (n > 1 ? extra * more : n < 0 ? -extra * (1 - more) : 0);
+    };
+    // Vainqueur : moyenne avec le calcul d'ESPN, aussi juste. Gagner de deux points, c'est aussi gagner : les handicaps restent du bon côté.
+    const mine = Math.min(at(-1), Math.max(at(2), at(1))), wins = r.win == null ? mine : (mine + (leg.who === 'home' ? r.win : 1 - r.win)) / 2;
+    c = need === 1 ? wins : need > 1 ? Math.min(at(need), wins) : Math.max(at(need), wins);
   } else if (leg.t === 'g') {
     const [sd, live, more] = leg.who === 'both' ? [18, 16, 1.5] : [11.5, 10.2, 1];
     const center = solve(`${leg.who}|${need}|${before}`, need - 90, need + 90, (x) => above(x, sd, need) < before);
