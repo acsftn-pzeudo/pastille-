@@ -270,7 +270,7 @@ const teamOf = (t) => once(`equipe-${t.id}`, 6e5, () => loadTeam(t));
 // Les lignes des bookmakers sur les joueurs, publiées le jour du match : « 24,5 points », et la chance qu'elles donnent au « plus ».
 // Deux cotes se suivent, plus puis moins ; leur somme dépasse 100 %, c'est la marge, qu'on retire.
 async function loadLines(g) {
-  const { items = [] } = await getJSON(`https://sports.core.api.espn.com/v2/sports/${base.path.replace('/', '/leagues/')}/events/${g.id}/competitions/${g.id}/odds/100/propBets?limit=300`), out = new Map(), wait = new Map();
+  const { items = [] } = await getJSON(`https://sports.core.api.espn.com/v2/sports/${base.path.replace('/', '/leagues/')}/events/${g.id}/competitions/${g.id}/odds/100/propBets?limit=400`), out = new Map(), wait = new Map();
   for (const x of items) {
     const k = C.market[x.type?.name], id = /athletes\/(\d+)/.exec(x.athlete?.$ref || '')?.[1], at = x.current?.target?.value, odd = Number(x.odds?.decimal?.value), name = `${id}|${k}`;
     if (!k || !id || !(at > 0) || !(odd > 1) || out.has(name)) continue;
@@ -394,7 +394,7 @@ function picksNow(g, box) {
   if (ready.get(g.id)?.look !== look) ready.set(g.id, { look, list: picksOf(g, box.value) });
   return ready.get(g.id).list;
 }
-const choice = { total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0 };
+const choice = { total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0, line: '', way: 'over' };
 const pick = (k, v) => () => { choice[k] = v; if (k !== 'shown') choice.shown = 0; redraw(); };
 // Le meilleur pari de chaque joueur, du plus probable au moins probable.
 function rankPicks(list, kind = choice.kind, level = C.rare[kind] ? 'solo' : kind === 'serie' ? 'serie' : choice.level) {
@@ -473,7 +473,7 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
 
 const riskSeg = () => (C.rare[choice.kind] || choice.kind === 'serie' ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
 const kindChips = () => h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'x-kinds' }, [['all', 'Tout'], ['serie', 'Séries'], ...kinds().map((k) => [k, C.stats[k].chip])].map(([k, t]) => h('button', { type: 'button', class: 'chip', 'data-k': `x-${k}`, 'aria-pressed': String(k === choice.kind), onclick: pick('kind', k) }, t)));
-const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), bits(sub)], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n));
+const pickLine = (l, open, sub) => PARIS.row(l, [l.out && !flips.has(l.id) && h('span', { class: 'maybe' }, l.out), bits(sub)], () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n, l.dir));
 
 function oversCard(g, m, open) {
   const lines = rankPicks(picksOf(g, m)), shown = lines.slice(0, choice.shown || 6);
@@ -482,6 +482,24 @@ function oversCard(g, m, open) {
       : h('p', { class: 'empty' }, m.players.some(C.regular) ? 'Rien d\'assez probable avec ces réglages.' : 'Il faut au moins 8 matchs joués cette saison pour estimer.'),
     lines.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'x-more', onclick: pick('shown', 99) }, `Voir les ${lines.length} joueurs`),
     h('p', { class: 'note' }, ['La cote affichée est la cote juste : si un bookmaker propose moins, il paie moins que le risque.', C.oddsNote].filter(Boolean).join(' ')));
+}
+
+// La ligne des bookmakers de chaque joueur, et combien de fois il l'a passée : 10 derniers matchs, puis la saison.
+function linesCard(g, m, open) {
+  const all = m.lines ? m.players.filter((p) => C.regular(p) && !absent(p)) : [], known = [...new Set(Object.values(C.market || {}))].filter((k) => C.stats[k] && all.some((p) => m.lines.has(`${p.id}|${k}`)));
+  if (!known.length) return null;
+  const k = known.includes(choice.line) ? choice.line : known[0], under = choice.way === 'under';
+  const list = all.filter((p) => m.lines.has(`${p.id}|${k}`)).map((p) => {
+    const { at } = m.lines.get(`${p.id}|${k}`), n = under ? Math.floor(at) : Math.ceil(at), past = p.games.map(C.stats[k].get).map((v) => (under ? v <= n : v >= n)), hits = (l) => l.filter(Boolean).length, ten = past.slice(-10);
+    return { leg: { ...legOf(g, p, k, n, choice.way, chanceOf(C.forecast(g, m, p, k), n, choice.way)), out: p.out }, rate: hits(ten) / ten.length, sub: [h('span', { class: 'dots' }, h('span', { 'aria-hidden': 'true' }, ten.map((ok) => h('i', { class: ok ? 'ok' : 'ko' }))), `${hits(ten)}/${ten.length}`), `${percent(hits(past) / past.length)} cette saison`] };
+  }).sort((a, b) => b.rate - a.rate || b.leg.p - a.leg.p);
+  const shown = choice.lines ? list : list.slice(0, 6);
+  return h('section', { class: 'card stack' }, h('h2', null, 'Qui passe sa ligne ?'),
+    seg('Sens', [['over', 'Au-dessus'], ['under', 'En dessous']], choice.way, (v) => pick('way', v)()),
+    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'l-kinds' }, known.map((x) => h('button', { type: 'button', class: 'chip', 'data-k': `l-${x}`, 'aria-pressed': String(x === k), onclick: pick('line', x) }, C.stats[x].chip))),
+    h('div', { class: 'picks' }, shown.map((x) => pickLine(x.leg, open, x.sub))),
+    list.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'l-more', onclick: pick('lines', true) }, `Voir les ${list.length} joueurs`),
+    h('p', { class: 'note' }, 'La ligne de chaque joueur chez les bookmakers, sur ses 10 derniers matchs, le plus récent à droite. Elle est souvent placée pour passer une fois sur deux : une bonne série ne suffit pas, regarde aussi la chance estimée.'));
 }
 
 // Dans la fiche du match : ses joueurs attendus loin de leur moyenne.
@@ -523,14 +541,14 @@ function analysis(g, open) {
   if (!m) return [box.error ? h('p', { class: 'empty' }, 'L\'analyse n\'a pas pu être chargée, réessaie dans un instant.') : [230, 380, 300].map((px) => h('div', { class: 'ghost', style: `height:${px}px` }))];
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
-    issueCard(g, m, results), totalCard(g, m, results), mixCard(g, box, results, open), ...C.lineup(g, m), oversCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
+    issueCard(g, m, results), totalCard(g, m, results), mixCard(g, box, results, open), ...C.lineup(g, m), oversCard(g, m, open), linesCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
     h('p', { class: 'note' }, C.method),
   ].filter(Boolean);
 }
 
 // Depuis une feuille, on ouvre le joueur ; en revenant, on retrouve la feuille là où on l'avait laissée.
-const go = (p, stat, n) => visit(key, p, { stat, n, dir: 'over' }, String(CURRENT));
-const opener = (again) => (p, stat, n) => { if (!S.player) S.again = ((top) => () => again(top))($('sheet-body').scrollTop); go(p, stat, n); };
+const go = (p, stat, n, dir = 'over') => visit(key, p, { stat, n, dir }, String(CURRENT));
+const opener = (again) => (p, stat, n, dir) => { if (!S.player) S.again = ((top) => () => again(top))($('sheet-body').scrollTop); go(p, stat, n, dir); };
 
 /* ---------- Écran d'un match : tableau d'affichage, direct, équipes, analyse ---------- */
 const began = (g) => g.state !== 'pre';

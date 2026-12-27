@@ -583,6 +583,7 @@ const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
   ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
   ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],
+  ['nba', 'Qui passe sa ligne ?', 'Le jour d\'un match NBA ou NHL, dans l\'analyse : la ligne du bookmaker pour chaque joueur, et ses 10 derniers matchs en pastilles.'],
   ['nba', 'Sans un coéquipier', 'Sur la fiche d\'un joueur NBA ou NHL, dans Comparer : ses stats quand une star de son équipe est absente.'],
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
   ['paris', 'Partager un pari', 'Depuis ton ticket ou un pari enregistré : le lien rouvre le même ticket.'],
@@ -1173,7 +1174,7 @@ sheet.addEventListener('close', () => { if (!sheet.open) { sheetView = null; she
 $('sheet-body').addEventListener('scroll', (e) => { sheet.classList.toggle('scrolled', e.target.scrollTop > 110); spy(); }, { passive: true });
 
 /* Longue fiche : une barre qui reste en haut mène droit à chaque partie, et dit où on en est. */
-const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
+const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Qui passe sa ligne ?': 'Lignes', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
   'Profils qui devraient ressortir': 'Profils', 'Paris les plus probables': 'Paris', 'Paris proposés avant le match': 'Proposés', 'Le match attendu': 'Attendu', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
 let spot = '', aim = ''; // la partie affichée, celle qu'on vient de toucher
 for (const how of ['pointerdown', 'wheel']) $('sheet-body').addEventListener(how, () => { aim = ''; }, { passive: true });
@@ -1337,15 +1338,6 @@ input.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown') { e.preventDefault(); highlight(picked + 1); }
   if (e.key === 'ArrowUp') { e.preventDefault(); highlight(picked < 0 ? -1 : picked - 1); }
   if (e.key === 'Enter') { e.preventDefault(); options[Math.max(0, picked)]?.run(); }
-});
-
-// Une pastille touchée au bord d'une rangée qui défile vient se montrer en entier, avec un bout de la suivante.
-document.addEventListener('click', (e) => {
-  const chip = e.target.closest('.scrollx > button[aria-pressed]'), rail = chip?.parentElement;
-  if (rail) requestAnimationFrame(() => {
-    const a = chip.getBoundingClientRect(), b = rail.getBoundingClientRect(), by = Math.min(0, a.left - b.left - 48) || Math.max(0, a.right - b.right + 48);
-    if (by) rail.scrollBy({ left: by, behavior: calm.matches ? 'instant' : 'smooth' });
-  });
 });
 
 /* ---------- Démarrage ---------- */

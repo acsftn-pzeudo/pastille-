@@ -1015,3 +1015,9 @@ label.item select.on { color: var(--tint); font-weight: 600; }
   .pill:hover, .more:hover, .topnav button:hover, button.field:hover, .choices button:hover:not([aria-pressed="true"]) { background: var(--fill); }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; } }
+
+/* Dix petites pastilles : les derniers matchs d'un joueur face à une ligne. */
+.dots { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.dots > span { display: inline-flex; gap: 3px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+.dots i.ok { background: var(--good); }
