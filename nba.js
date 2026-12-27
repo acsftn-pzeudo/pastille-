@@ -155,7 +155,7 @@ function chance({ mean, spread, book, parts }, n) {
 }
 
 // Points attendus : la ligne des bookmakers quand elle existe (mon calcul ne fait pas mieux), sinon l'attaque et la défense des deux équipes.
-function expected(g, league, [a, b]) {
+function expected(g, league, [a, b] = [[], []]) {
   if (g.line) return { total: g.line, away: (g.line + g.spread) / 2, home: (g.line - g.spread) / 2, book: true };
   const mu = leagueMean(league, 'own', 'pts');
   const form = (list, get) => { let sum = 10 * mu, weight = 10; list.forEach((r, i) => { const w = 0.5 ** ((list.length - 1 - i) / 8); sum += w * get(r); weight += w; }); return sum / weight; };

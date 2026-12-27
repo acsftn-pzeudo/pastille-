@@ -889,7 +889,12 @@ SPORTS[key] = {
   },
   // Recalcule un pari du ticket avec les dernières infos ; null si on ne peut pas (encore).
   refresh(leg, load) {
-    const g = leg.t === 'p' && (day(), findGame(leg.gid));
+    const g = (day(), findGame(leg.gid));
+    if (leg.t !== 'p') { // vainqueur, handicap, total : d'après les cotes du moment
+      if (g?.state !== 'pre' || !g.line || (leg.t === 'w' && !g.win)) return null;
+      const e = C.total.expected(g, null);
+      return { ...leg, p: leg.t === 'w' ? lead(e, g, leg.who, leg.n) : leg.dir === 'over' ? C.total.over(e, leg.who, leg.n) : 1 - C.total.over(e, leg.who, leg.n + 1) };
+    }
     const m = g && g.state === 'pre' && (load ? match(g) : stock.get(`${key}-match-${g.id}`))?.value, p = m && m.players.find((x) => x.id === leg.id);
     return p ? { ...legFor(g, m, p, { stat: leg.k, n: leg.n, dir: leg.dir }), gone: absent(p) && goneText(p) } : null;
   },
