@@ -1,6 +1,6 @@
 // Démarrage immédiat : les fichiers de l'appli viennent du téléphone, puis sont vérifiés en arrière-plan pour la fois d'après.
 // La page elle-même est demandée au réseau, avec la copie en secours s'il tarde ou s'il manque.
-const V = 39, CACHE = `cotecote-v${V}`, DATA = 'cotecote-donnees', TENNIS = 'cotecote-tennis'; // DATA : géré par app.js
+const V = 40, CACHE = `cotecote-v${V}`, DATA = 'cotecote-donnees', TENNIS = 'cotecote-tennis'; // DATA : géré par app.js
 const FILES = ['style.css', 'ligue.js', 'equipe.js', 'nba.js', 'nhl.js', 'circuit.js', 'prono.js', 'tennis.js', 'court.js', 'paris.js', 'bilan.js', 'app.js'].map((f) => `${f}?v=${V}`);
 const SHELL = ['./', ...FILES, 'manifest.webmanifest', 'icons/icon-192.png'];
 

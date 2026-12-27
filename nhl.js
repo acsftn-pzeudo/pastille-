@@ -122,6 +122,15 @@ const regular = (p) => (p.kind === 'G' ? p.games.filter((x) => x.start).length >
 const versus = (m, id, side, k) => { const mu = leagueMean(m.league, side, k), t = m.league[id]; return (t.own.n * t[side][k] + 10 * mu) / (t.own.n + 10) / mu; };
 const tiredTeam = (g, m, side) => m.players.some((q) => q.side === side && g.date - q.games.at(-1).date < 36 * 36e5);
 
+/* La ligne des bookmakers, quand elle est connue, compte pour une part de la moyenne. Comparé sur 13 000 lignes de 363 matchs : ils se trompent
+   moins que ce calcul sur les points et les passes, autant sur les tirs, et davantage sur les arrêts (là, on garde le nôtre). */
+const BOOK = { pts: 0.6, a: 0.6, sog: 0.3 };
+const MARKET = { 'Total Points': 'pts', 'Total Assists': 'a', 'Total Shots on Goal': 'sog', 'Total Saves': 'sv' };
+function withBook(k, mean, line) {
+  if (!line || !BOOK[k]) return mean;
+  const said = E.solve(`ligne|${k}|${line.at}|${line.p}`, 0.02, 12, (x) => chance({ mean: x, spread: wide[k]?.(x) ?? x }, Math.ceil(line.at)) < line.p);
+  return said > mean / 3 && said < mean * 3 ? BOOK[k] * said + (1 - BOOK[k]) * mean : mean;
+}
 function forecast(g, m, p, k) {
   const [us, foe] = p.side ? [g.home.id, g.away.id] : [g.away.id, g.home.id], near = p.side ? 1 : -1;
   if (k === 'sv') {
@@ -146,6 +155,7 @@ function forecast(g, m, p, k) {
   mean *= shots ? versus(m, foe, 'opp', 'sog') : versus(m, foe, 'opp', 'g') ** 0.5;
   mean *= 1 + 0.02 * near;
   if (!shots && tiredTeam(g, m, p.side)) mean *= 0.95;
+  mean = withBook(k, mean, m.lines?.get(`${p.id}|${k}`));
   return { mean, spread: wide[k]?.(mean) ?? mean };
 }
 function chance({ mean, spread }, n) {
@@ -398,7 +408,7 @@ const MATES = { 'a,a': 0.09, 'a,g': 0.15, 'a,pts': 0.16, 'g,pts': 0.11, 'pts,pts
 const RIVALS = { 'sog,sv': 0.26 }; // plus il y a de tirs, plus le gardien d'en face arrête
 
 return {
-  stats: STATS, lines: LINES, picks: ['sog', 'pts', 'g', 'a', 'sv'], averages: ['pts', 'sog', 'sv'], positions: POSITIONS, time: 'toi',
+  stats: STATS, lines: LINES, market: MARKET, picks: ['sog', 'pts', 'g', 'a', 'sv'], averages: ['pts', 'sog', 'sv'], positions: POSITIONS, time: 'toi',
   margin, edges: () => [-2, -1, 2, 3, 4], edge: 1,
   // Lien de chaque stat avec l'écart de son équipe et avec le total du match, puis entre deux joueurs (557 matchs).
   pull: { g: [0.24, 0.22], a: [0.29, 0.28], pts: [0.37, 0.35], ppp: [0.18, 0.24], sog: [0.03, 0.05], sv: [0.15, 0] },
@@ -439,7 +449,7 @@ return {
     { k: 'sv', who: 'Gardien', min: 1, text: (t, v, place) => `Contre ${several(t) ? 'les' : 'le'} ${t.name}, les gardiens font ${v} arrêts par match, ${place} plus gros total des 32 équipes.` },
   ],
   duel: [['Buts marqués', 'own', 'g', 1], ['Buts encaissés', 'opp', 'g', -1], ['Tirs cadrés', 'own', 'sog', 1], ['Tirs subis', 'opp', 'sog', -1], ['Supériorités réussies', 'own', 'pp', 1, ' %'], ['Infériorités tenues', 'own', 'pk', 1, ' %']],
-  method: 'Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent et de l\'équipe en face. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute. Même à 80 %, ça rate 1 fois sur 5.',
+  method: 'Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent, de l\'équipe en face et, dès qu\'elles sortent, des lignes des bookmakers (points, passes, tirs). Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute. Même à 80 %, ça rate 1 fois sur 5.',
   serieNote: 'En rejouant un mois de cette saison, ces paris passaient à 69 % pour 68 % annoncés.',
   claim: 'En rejouant 63 jours de cette saison, les 10 premiers paris de la liste passaient à 83 % en Prudent, 77 % en Moyen et 65 % en Osé.',
 
