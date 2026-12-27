@@ -233,7 +233,7 @@ const PARIS = (() => {
   function left(l, f) {
     if (f.ok === true) return 'C\'est passé';
     if (f.ok === false) return 'Raté';
-    if (f.v == null) return l.t !== 'p' ? '' : f.line ? 'Décidé à la fin du match' : 'Pas encore entré en jeu';
+    if (f.v == null) return l.t !== 'p' ? '' : f.line ? 'Décidé à la fin du match' : 'Pas encore en jeu';
     if (fixed(l)) return totals(f.line);
     return l.dir === 'over' ? `Encore ${l.n - f.v}` : f.v === l.n ? 'Limite atteinte' : `Marge de ${l.n - f.v}`;
   }
@@ -458,7 +458,8 @@ const PARIS = (() => {
       if (f.done) return h('div', { class: 'offer' }, mark(f.ok ? 'true' : 'false', st.fixed ? (f.ok ? '✓' : '✗') : String(f.v)), h('span', { class: 'txt' }, h('small', null, `Terminé ${o.text}`), h('b', null, `${score}, ${f.ok ? 'ça passe' : 'raté'}`)));
       return h('div', { class: 'offer o-live' }, h('span', { class: 'txt' }, h('span', { class: 'line' }, h('small', { class: 'onair' }, `En direct ${o.text}`), f.p != null && h('b', { class: 'num b-now' }, percent(f.p))), h('b', null, score)), run(leg, f));
     }
-    return h('div', { class: 'offer' }, h('span', { class: 'txt' }, h('small', null, o.text), h('b', null, o.gone ? o.gone : leg.p == null ? 'Pas d\'estimation pour ce pari' : `${percent(leg.p)} de chance, cote juste ${cote(leg.p)}`)), !o.gone && addButton(leg));
+    return h('div', { class: 'offer' }, h('span', { class: 'txt' }, h('small', null, o.text), h('b', null, o.gone ? o.gone : leg.p == null ? 'Pas d\'estimation pour ce pari' : `${percent(leg.p)} de chance, cote juste ${cote(leg.p)}`),
+      o.line > 0 && !o.gone && h('button', { type: 'button', class: 'o-line', 'aria-label': `Ligne des bookmakers : ${dec(o.line)}. Régler le pari dessus`, onclick: () => { S.bet = { ...S.bet, dir: 'over' }; setN(Math.ceil(o.line)); } }, 'Ligne des bookmakers : ', h('b', { class: 'num' }, dec(o.line)))), !o.gone && addButton(leg));
   }
 
   // Une carte des Suivis pendant le match : l'avancée du seuil suivi.

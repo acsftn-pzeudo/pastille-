@@ -221,7 +221,7 @@ async function loadTeam(team) {
   })).sort(C.order);
 }
 
-const logoImg = (abbr, dark) => h('img', { alt: '', src: teamLogo(abbr, dark), onerror: (e) => e.target.remove() });
+const logoImg = (abbr, dark) => h('img', { alt: '', loading: 'lazy', src: teamLogo(abbr, dark), onerror: (e) => e.target.remove() });
 const teamBadge = (abbr, dark = darkMode.matches) => h('span', { class: 'crest', 'aria-hidden': 'true' }, abbr, logoImg(abbr, dark));
 
 let shownDay = 0; // jour affiché à l'accueil, 0 = aujourd'hui
@@ -265,15 +265,27 @@ async function loadResults(team, until) {
 }
 const teamOf = (t) => once(`equipe-${t.id}`, 6e5, () => loadTeam(t));
 
+// Les lignes des bookmakers sur les joueurs, publiées le jour du match : « 24,5 points », et la chance qu'elles donnent au « plus ».
+// Deux cotes se suivent, plus puis moins ; leur somme dépasse 100 %, c'est la marge, qu'on retire.
+async function loadLines(g) {
+  const { items = [] } = await getJSON(`https://sports.core.api.espn.com/v2/sports/${base.path.replace('/', '/leagues/')}/events/${g.id}/competitions/${g.id}/odds/100/propBets?limit=300`), out = new Map(), wait = new Map();
+  for (const x of items) {
+    const k = C.market[x.type?.name], id = /athletes\/(\d+)/.exec(x.athlete?.$ref || '')?.[1], at = x.current?.target?.value, odd = Number(x.odds?.decimal?.value), name = `${id}|${k}`;
+    if (!k || !id || !(at > 0) || !(odd > 1) || out.has(name)) continue;
+    const over = wait.get(`${name}|${at}`);
+    if (over) out.set(name, { at, p: odd / (odd + over) }); else wait.set(`${name}|${at}`, odd);
+  }
+  return out;
+}
 async function loadMatch(g) {
-  const [teams, ...rosters] = await Promise.all([allTeams(), teamOf(g.away), teamOf(g.home), C.before?.()]);
+  const [teams, lines, ...rosters] = await Promise.all([allTeams(), C.market ? loadLines(g).catch(() => null) : null, teamOf(g.away), teamOf(g.home), C.before?.()]);
   const core = rosters.slice(0, 2).flatMap((list, side) => C.core(list, g, side).map((p) => ({ ...p, side })));
   const played = (t) => (stock.get(TODAY)?.value || []).some((x) => x.state === 'post' && (x.home.id === t.id || x.away.id === t.id)), done = [g.away, g.home].map(played);
   const logs = await Promise.allSettled(core.map((p) => loadSeason(p.id, CURRENT, !done[p.side])));
   if (core.length && logs.every((l) => l.status === 'rejected')) throw logs[0].reason;
   const players = core.map((p, i) => ({ ...p, games: (logs[i].value?.games || []).filter((x) => x.date < g.date) })).filter((p) => p.games.length)
     .map((p) => ({ ...p, ids: new Set(p.games.map((x) => x.id)), avg: Object.fromEntries(C.averages.map((k) => [k, total(p.games.map((x) => x[k])) / p.games.length])) }));
-  return { league: teams, players };
+  return { league: teams, players, lines };
 }
 // Une fois le match commencé, l'analyse d'avant-match ne change plus : on ne la recharge pas.
 const match = (g) => live(`${key}-match-${g.id}`, g.state === 'pre' ? 12e5 : 432e5, () => loadMatch(g));
@@ -282,7 +294,8 @@ const match = (g) => live(`${key}-match-${g.id}`, g.state === 'pre' ? 12e5 : 432
 const CEILING = { 0.8: 0.92, 0.65: 0.8, 0.5: 0.65 }; // au-delà, le pari est trop évident pour rapporter
 const GONE = ['Absent', 'Suspendu'];
 const flips = new Map(); // « et s'il ne jouait pas ? » : choix faits à la main, prioritaires sur l'annonce
-const absent = (p) => flips.get(p.id) ?? (Boolean(p.bench) || GONE.includes(p.out));
+const announced = (p) => Boolean(p.bench) || GONE.includes(p.out);
+const absent = (p) => flips.get(p.id) ?? announced(p);
 const goneText = (p) => (p.bench ? 'Remplaçant annoncé' : 'Annoncé absent');
 const chanceOf = (f, n, dir) => (dir === 'under' ? 1 - C.chance(f, n + 1) : C.chance(f, n));
 
@@ -405,7 +418,7 @@ function oversCard(g, m, open) {
     lines.length ? h('div', { class: 'picks' }, shown.map((l) => pickLine(l, open, [l.level === 'serie' ? `${l.run} matchs de suite` : `${l.hits}/${l.played} cette saison`])))
       : h('p', { class: 'empty' }, m.players.some(C.regular) ? 'Rien d\'assez probable avec ces réglages.' : 'Il faut au moins 8 matchs joués cette saison pour estimer.'),
     lines.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'x-more', onclick: pick('shown', 99) }, `Voir les ${lines.length} joueurs`),
-    h('p', { class: 'note' }, 'La cote affichée est la cote juste : si un bookmaker propose moins, il paie moins que le risque.'));
+    h('p', { class: 'note' }, ['La cote affichée est la cote juste : si un bookmaker propose moins, il paie moins que le risque.', C.oddsNote].filter(Boolean).join(' ')));
 }
 
 // Ce que l'équipe d'en face laisse faire plus, ou moins, que les autres.
@@ -744,7 +757,7 @@ const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
 // Les colonnes communes à tous les tableaux de matchs, puis celles de la ligue.
 const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${letter(g)} ${g.score}`, true], ...list];
 
-const C = setup({ V3, CURRENT, total, several, once, leagueMean, solve, teamInk, absent, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
+const C = setup({ V3, CURRENT, total, several, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
 const T = teamPages({ key, label: base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, teamBadge, opener, openGame, people });
 
 SPORTS[key] = {
@@ -799,7 +812,7 @@ SPORTS[key] = {
     if ((!box.value && !box.error) || (began(g) && !run.value && !run.error)) return undefined;
     return {
       leg: known ? legFor(g, box.value, known, bet) : legOf(g, p, bet.stat, bet.n, bet.dir, null), gone: !began(g) && (known ? absent(known) && goneText(known) : GONE.includes(p.out) && goneText(p)),
-      started: began(g), text: `${began(g) ? '' : `${dayWord(g.date)} `}${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
+      line: known && box.value.lines?.get(`${p.id}|${bet.stat}`)?.at, started: began(g), text: `${began(g) ? '' : `${dayWord(g.date)} `}${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
     };
   },
   // Recalcule un pari du ticket avec les dernières infos ; null si on ne peut pas (encore).

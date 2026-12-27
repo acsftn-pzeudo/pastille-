@@ -1,7 +1,7 @@
 'use strict';
 /* La NBA : ses stats, son calcul des chances, ses textes. Le reste (calendrier, écrans) est dans ligue.js. */
 league({ key: 'nba', label: 'NBA', path: 'basketball/nba', uid: 46, size: 30, opens: [9, 1], saved: 'jour', playoffs: 'Playoffs et play-in' }, (E) => {
-const { total, several, leagueMean, solve, absent } = E;
+const { total, several, leagueMean, solve, absent, announced } = E;
 const tens = (g) => [g.pts, g.reb, g.ast, g.stl, g.blk].filter((v) => v >= 10).length;
 // def = seuil proposé quand on choisit la stat ; fixed = seuil imposé (double-double, triple-double)
 const STATS = {
@@ -81,7 +81,13 @@ function teams(data) {
    - corrigée des absents : ce qui manque ce soir dans l'équipe, moins ce qui manquait d'habitude, fois « lift » ;
    - loi binomiale négative, puis rapprochée un peu de 50 % (les tout premiers choix étaient annoncés trop haut).
    Essayés et écartés parce qu'ils dégradaient les prévisions : défense par poste, écart avec / sans un coéquipier.
-   typ = variance habituelle pour une moyenne donnée ; by = ce qu'on compte chez les absents. */
+   typ = variance habituelle pour une moyenne donnée ; by = ce qu'on compte chez les absents.
+   Quand la ligne des bookmakers est connue, elle compte pour 85 % de la moyenne : comparée à la nôtre sur 29 000 lignes
+   de 342 matchs, elle se trompe moins (ils savent qui jouera moins, qui revient). Elle est un peu haute (2,5 %), d'où BOOK.fix,
+   et la chance n'a plus besoin d'être rapprochée de 50 %. Réglé sur la première moitié des matchs, vérifié sur la seconde. */
+const BOOK = { part: 0.85, fix: 0.975 };
+const MARKET = { 'Total Points': 'pts', 'Total Rebounds': 'reb', 'Total Assists': 'ast', 'Total 3-Point Field Goals': 'tpm', 'Total Steals': 'stl', 'Total Blocks': 'blk',
+  'Total Points, Rebounds, and Assists': 'pra', 'Total Points and Assists': 'pa', 'Total Points and Rebounds': 'pr', 'Total Assists and Rebounds': 'ra' };
 const LINES = {
   pts: { step: 5, from: 10, lift: 0.4, by: 'pts', typ: (m) => 1.9 * m + 8 }, reb: { step: 1, from: 4, lift: 0.5, by: 'reb', typ: (m) => 1.4 * m + 0.3 },
   ast: { step: 1, from: 3, lift: 0.8, by: 'ast', typ: (m) => 1.35 * m + 0.2 }, tpm: { step: 1, from: 1, lift: 0.2, by: 'pts', typ: (m) => 1.05 * m + 0.15 },
@@ -100,7 +106,8 @@ function missing(m, p, by) {
   const team = mates(m, p), n = p.games.length;
   let past = 0, weight = 0;
   p.games.forEach((x, i) => { const w = age(i, n); weight += w; past += w * total(team.filter((q) => !q.ids.has(x.id)).map((q) => q.avg[by])); });
-  return { now: total(team.filter(absent).map((q) => q.avg[by])), past: past / weight };
+  const out = (test) => total(team.filter(test).map((q) => q.avg[by]));
+  return { now: out(absent), told: out(announced), past: past / weight };
 }
 function forecast(g, m, p, k) {
   const { lift, by, typ, of = [k] } = LINES[k];
@@ -110,18 +117,27 @@ function forecast(g, m, p, k) {
   const flat = total(x) / n, own = total(x.map((v) => (v - flat) ** 2)) / Math.max(1, n - 1);
   const foe = m.league[p.side ? g.away.id : g.home.id].opp;
   const defense = total(of.map((s) => foe[s])) / total(of.map((s) => leagueMean(m.league, 'opp', s)));
-  const gap = lift ? missing(m, p, by) : { now: 0, past: 0 };
-  const boost = Math.min(1.35, Math.max(0.8, 1 + (lift * (gap.now - gap.past)) / 100));
-  return { mean: (sum / weight) * (1 + (defense - 1) / 2) * boost, spread: ((n * own + 8 * typ(flat)) / (n + 8)) * (1 + 1 / n) };
+  const gap = lift ? missing(m, p, by) : { now: 0, told: 0, past: 0 };
+  const boost = (out) => Math.min(1.35, Math.max(0.8, 1 + (lift * (out - gap.past)) / 100)), alone = (sum / weight) * (1 + (defense - 1) / 2);
+  const f = { mean: alone * boost(gap.now), spread: ((n * own + 8 * typ(flat)) / (n + 8)) * (1 + 1 / n) }, line = m.lines?.get(`${p.id}|${k}`);
+  return line && f.mean > 0 ? withBook(f, line, boost(gap.now) / boost(gap.told)) : f;
 }
-function chance({ mean, spread }, n) {
+// La moyenne que suppose la ligne, puis le mélange. moved : effet d'un absent coché à la main, que la ligne ignore.
+function withBook({ mean, spread }, { at, p }, moved) {
+  const as = (x) => ({ mean: x, spread: (spread * x) / mean, book: true });
+  let [low, high] = [0.02, 4 * mean + 3];
+  for (let i = 0; i < 18; i += 1) { const mid = (low + high) / 2; if (chance(as(mid), Math.ceil(at)) < p) low = mid; else high = mid; }
+  const said = (low + high) / 2;
+  return said > mean / 3 && said < mean * 3 ? as(BOOK.part * BOOK.fix * said * moved + (1 - BOOK.part) * mean) : { mean, spread };
+}
+function chance({ mean, spread, book }, n) {
   if (n <= 0) return 1;
   if (mean <= 0) return 0.001;
   const r = (mean * mean) / (Math.max(spread, mean * 1.02) - mean), q = r / (r + mean);
   let p = q ** r, below = 0;
   for (let i = 0; i < n; i += 1) { below += p; p *= ((i + r) / (i + 1)) * (1 - q); }
   const raw = Math.min(0.999, Math.max(0.001, 1 - below));
-  return 1 / (1 + ((1 - raw) / raw) ** 0.92);
+  return book ? raw : 1 / (1 + ((1 - raw) / raw) ** 0.92);
 }
 
 // Points attendus : la ligne des bookmakers quand elle existe (mon calcul ne fait pas mieux), sinon l'attaque et la défense des deux équipes.
@@ -229,7 +245,7 @@ const box = {
 };
 
 return {
-  stats: STATS, lines: LINES, picks: ['pts', 'reb', 'ast', 'tpm', 'pra'], averages: ['pts', 'reb', 'ast'], positions: POSITIONS, time: 'min',
+  stats: STATS, lines: LINES, market: MARKET, picks: ['pts', 'reb', 'ast', 'tpm', 'pra'], averages: ['pts', 'reb', 'ast'], positions: POSITIONS, time: 'min',
   row, clock, teams, read, regular, forecast, chance, lineup, total: points,
   better: (a, b) => a.seed - b.seed || b.w / b.n - a.w / a.n,
   places: (rows) => [['Playoffs', rows.slice(0, 6)], ['Play-in', rows.slice(6, 10)], ['Hors playoffs', rows.slice(10)]],
@@ -249,9 +265,10 @@ return {
 
   profiles: [{ k: 'pts', who: 'Scoreurs', word: 'points' }, { k: 'tpm', who: 'Tireurs à 3 points', word: 'paniers à 3 points' }, { k: 'reb', who: 'Rebondeurs', word: 'rebonds' }, { k: 'ast', who: 'Passeurs', word: 'passes' }, { k: 'stl', who: 'Voleurs de ballon', word: 'interceptions' }, { k: 'blk', who: 'Contreurs', word: 'contres' }],
   duel: [['Points marqués', 'own', 'pts', 1], ['Points encaissés', 'opp', 'pts', -1], ['Rythme', 'own', 'pace', 0], ['Rebonds', 'own', 'reb', 1], ['Passes', 'own', 'ast', 1], ['3 points réussis', 'own', 'tpm', 1]],
-  method: 'Les chances viennent des matchs du joueur cette saison (les récents comptent plus), de la défense en face et des absents. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les minutes limitées. Même à 80 %, ça rate 1 fois sur 5.',
-  serieNote: 'En rejouant un mois de cette saison, ces paris passaient à 79 % pour 77 % annoncés.',
-  claim: 'En rejouant 48 jours de cette saison, les 10 premiers paris de la liste passaient à 88 % en Prudent, 77 % en Moyen et 64 % en Osé.',
+  method: 'Les chances viennent des matchs du joueur cette saison (les récents comptent plus), de la défense en face, des absents et, dès qu\'elles sortent, des lignes des bookmakers. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Même à 80 %, ça rate 1 fois sur 5.',
+  serieNote: 'En rejouant 47 jours de cette saison, ces paris passaient à 78 % pour 77 % annoncés.',
+  claim: 'En rejouant 47 jours de cette saison, les 10 premiers paris de la liste passaient à 91 % en Prudent, 79 % en Moyen et 65 % en Osé.',
+  oddsNote: 'Attention : sur 342 matchs vérifiés, jouer les 7 000 cotes qui semblaient trop généreuses aurait quand même fait perdre 4 % des mises.',
 
   win: (g, r, state) => (r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
   preview(g) {

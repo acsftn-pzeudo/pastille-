@@ -207,7 +207,7 @@ async function openPlayer(id, bet, period, hint) {
       later.then((src) => {
         if (!src || S.player !== player || player.photo === src) return;
         player.photo = src;
-        main.querySelector('.h-face')?.replaceChildren(photo(src));
+        main.querySelector('.h-face')?.replaceChildren(photo(src, true));
         remember(player);
         store.set('suivis', follows().map((f) => (f.s === key && f.id === id ? { ...f, photo: src } : f)));
       });
@@ -336,7 +336,8 @@ const s = (tag, props, ...kids) => build(document.createElementNS('http://www.w3
 const $ = (id) => document.getElementById(id);
 const main = $('main');
 const icon = (name, cls = '') => s('svg', { class: `i ${cls}`, 'aria-hidden': 'true' }, s('use', { href: `#i-${name}` }));
-const photo = (src) => h('img', { alt: '', src, decoding: 'async', onerror: (e) => e.target.remove() });
+// Une photo n'est demandée que lorsqu'on s'en approche : l'accueil en compte des dizaines, presque toutes hors écran.
+const photo = (src, now) => h('img', { alt: '', loading: now ? null : 'lazy', src, decoding: 'async', onerror: (e) => e.target.remove() });
 const small = (src) => src.replace('w=350&h=254', 'w=160&h=116'); // cinq fois plus léger, bien assez pour une pastille
 function avatar(p) {
   const color = /^[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '4a5160';
@@ -621,7 +622,7 @@ function heroView() {
   const info = p.info ? p.info.filter(Boolean).join(' · ') : shown.team || '';
   return h('header', { class: 'hero', style: `--team:${deep(shown.color)}` },
     p.crest && h('img', { class: 'h-crest', alt: '', src: p.crest, onerror: (e) => e.target.remove() }),
-    h('div', { class: 'h-face' }, photoOf(shown) && photo(photoOf(shown))),
+    h('div', { class: 'h-face' }, photoOf(shown) && photo(photoOf(shown), true)),
     h('div', { class: 'h-text' },
       h('h1', { class: long > 11 ? 'xs' : long > 8 ? 's' : null }, words.length > 1 && h('span', null, words[0]), last),
       h('p', null, p.team && p.info?.[0] && sport().team ? [h('button', { type: 'button', class: 'h-team', onclick: () => sport().team(p.team) }, p.info[0]), [' ', ...p.info.slice(1).filter(Boolean)].join(' · ').replace('  ', ' ')] : info), p.out && h('span', { class: 'tag' }, p.out)),
