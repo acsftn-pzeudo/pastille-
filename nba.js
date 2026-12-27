@@ -133,16 +133,17 @@ function forecast(g, m, p, k) {
   const defense = total(of.map((s) => foe[s])) / total(of.map((s) => leagueMean(m.league, 'opp', s)));
   const gap = lift ? missing(m, p, by) : { now: 0, told: 0, past: 0 };
   const boost = (out) => Math.min(1.35, Math.max(0.8, 1 + (lift * (out - gap.past)) / 100)), alone = (sum / weight) * (1 + (defense - 1) / 2);
-  const f = { mean: alone * boost(gap.now), spread: ((n * own + 8 * typ(flat)) / (n + 8)) * (1 + 1 / n) }, line = m.lines?.get(`${p.id}|${k}`);
+  const f = { why: { form: sum / weight / flat, foe: 1 + (defense - 1) / 2, team: boost(gap.now) }, mean: alone * boost(gap.now), spread: ((n * own + 8 * typ(flat)) / (n + 8)) * (1 + 1 / n) }, line = m.lines?.get(`${p.id}|${k}`);
   return line && f.mean > 0 ? withBook(f, line, boost(gap.now) / boost(gap.told)) : f;
 }
 // La moyenne que suppose la ligne, puis le mélange. moved : effet d'un absent coché à la main, que la ligne ignore.
-function withBook({ mean, spread }, { at, p }, moved) {
+function withBook({ mean, spread, why }, { at, p }, moved) {
   const as = (x) => ({ mean: x, spread: (spread * x) / mean, book: true });
   let [low, high] = [0.02, 4 * mean + 3];
   for (let i = 0; i < 18; i += 1) { const mid = (low + high) / 2; if (chance(as(mid), Math.ceil(at)) < p) low = mid; else high = mid; }
   const said = (low + high) / 2;
-  return said > mean / 3 && said < mean * 3 ? as(BOOK.part * BOOK.fix * said * moved + (1 - BOOK.part) * mean) : { mean, spread };
+  const mix = BOOK.part * BOOK.fix * said * moved + (1 - BOOK.part) * mean;
+  return said > mean / 3 && said < mean * 3 ? { ...as(mix), why: { ...why, book: mix / mean } } : { mean, spread, why };
 }
 function chance({ mean, spread, book, parts }, n) {
   if (parts) return together(parts, n);

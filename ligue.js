@@ -400,6 +400,18 @@ function movesOf(g, m) {
     return [{ level: 'hausse', ...legOf(g, p, best.k, n, 'over', C.chance(best.f, n)), out: p.out, foe: p.side ? `vs ${g.away.name}` : `@ ${g.home.name}`, gap: best.gap, avg: r1(best.avg), mean: r1(best.f.mean), why: star ? `${best.gap > 0 ? 'sans' : 'retour de'} ${tail(star.name)}` : '' }];
   });
 }
+// Pourquoi la chance s'écarte de la réussite de la saison : la moyenne attendue, et les raisons qui pèsent le plus.
+const REASONS = {
+  form: ['derniers matchs au-dessus', 'derniers matchs en dessous'], base: ['plus haut sur deux saisons', 'plus bas sur deux saisons'], ice: ['plus de temps de glace récemment', 'moins de temps de glace récemment'],
+  foe: ['l\'adversaire en laisse beaucoup', 'l\'adversaire en laisse peu'], team: ['coéquipiers absents', 'coéquipiers de retour'], book: ['bookmakers plus optimistes', 'bookmakers plus prudents'],
+};
+function whyOf(g, m, p, k) {
+  const st = C.stats[k], f = C.lines[k] && !st.fixed && C.forecast(g, m, p, k), avg = total(p.games.map(st.get)) / p.games.length;
+  if (!(f?.mean > 0 && avg > 0)) return '';
+  const far = Math.abs(f.mean / avg - 1) >= 0.03 && dec(f.mean) !== dec(avg), up = f.mean > avg;
+  const why = far ? Object.entries(f.why || {}).map(([x, v]) => [x, Math.log(v)]).filter(([x, v]) => REASONS[x] && v > 0 === up && Math.abs(v) >= 0.02).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2) : [];
+  return `Attendu : ${dec(f.mean)} ${f.mean < 1.95 ? st.one : st.many}, ${far ? `pour ${dec(avg)} d'habitude` : 'comme d\'habitude'}${why.length ? ` (${why.map(([x]) => REASONS[x][up ? 0 : 1]).join(', ')})` : ''}`;
+}
 const moves = (list, up) => list.filter((l) => l.level === 'hausse' && l.gap > 0 === up).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
 const moveLine = (l, open, late) => h('div', { class: 'pick' }, h('button', { type: 'button', class: 'pick-in', onclick: () => open({ id: l.id, name: l.name, color: l.color, photo: face(l.id) }, l.k, l.n) },
   avatar({ name: l.name, color: l.color, photo: face(l.id) }), h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, `${dec(l.mean)} ${C.stats[l.k].many} attendu${/passes/.test(C.stats[l.k].many) ? 'e' : ''}s`),
@@ -1108,6 +1120,7 @@ SPORTS[key] = {
     if ((!box.value && !box.error) || (began(g) && !run.value && !run.error)) return undefined;
     return {
       leg: known ? legFor(g, box.value, known, bet) : legOf(g, p, bet.stat, bet.n, bet.dir, null), gone: !began(g) && (known ? absent(known) && goneText(known) : GONE.includes(p.out) && goneText(p)),
+      why: known && !began(g) && !absent(known) && whyOf(g, box.value, known, bet.stat),
       line: known && box.value.lines?.get(`${p.id}|${bet.stat}`)?.at, started: began(g), text: `${began(g) ? '' : `${dayWord(g.date)} `}${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
     };
   },

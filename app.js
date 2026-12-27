@@ -631,12 +631,14 @@ function setSky() {
 
 /* ---------- Nouveautés ----------
    Une carte sur l'accueil après une mise à jour, qui disparaît une fois ouverte. NEWS_AT : à augmenter quand la liste change. */
-const NEWS_AT = 2;
+const NEWS_AT = 3, FRESH = 5; // FRESH : combien d'entrées, en tête de liste, sont vraiment récentes
 const NEWS = [
-  ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
+  ['nba', 'Pourquoi cette chance ?', 'Fiche d\'un joueur NBA ou NHL, sous la chance du soir : ce que le site attend de lui, et les raisons qui pèsent le plus.'],
+  ['paris', 'Ticket plus pratique', 'Retirer un pari ou vider le ticket peut s\'annuler, et le pari le plus risqué d\'un combiné est indiqué.'],
   ['nba', 'Mi-temps, quart et tiers', 'Total, vainqueur et handicap se choisissent aussi sur la 1re mi-temps, le 1er quart-temps ou le 1er tiers-temps, avant et pendant le match. Et « mène à la mi-temps et gagne » se combine dans le ticket.'],
   ['tennis', 'Handicap en jeux', 'Fiche d\'un match de tennis : la chance à chaque handicap, et la victoire sans perdre un set. Ces deux stats ont aussi leurs pastilles chez chaque joueur.'],
   ['nhl', 'Hockey sur 60 minutes', 'Victoire, nul ou défaite à la fin du troisième tiers : le 1 N 2 des bookmakers français. Le nombre de buts se compte avec ou sans la prolongation, au choix, et les tirs au but se suivent un par un.'],
+  ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
   ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
   ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],
   ['nba', 'Contre les meilleures défenses', 'Fiche d\'un joueur NBA ou NHL, dans Comparer : ses stats contre les 10 meilleures défenses, les moyennes et les 10 moins bonnes. Pour un gardien, contre les attaques.'],
@@ -658,11 +660,12 @@ const NEWS = [
 ];
 try { if (!localStorage.length) store.set('nouveautes', NEWS_AT); } catch { /* stockage interdit */ } // première visite : tout est nouveau, rien à annoncer
 const newsRow = (glyph, title, text, run, key) => h('button', { type: 'button', class: 'item', 'data-k': key, onclick: run }, h('span', { class: 'glyph', 'aria-hidden': 'true' }, icon(glyph)), h('span', { class: 'txt' }, h('b', null, title), h('small', null, text)), chevron());
-const newsCard = () => store.get('nouveautes', 0) < NEWS_AT && h('div', { class: 'list news', 'data-k': 'news' }, newsRow('star', 'Nouveautés', `${NEWS.length} ajouts à découvrir`, openNews, 'news-open'));
+const newsCard = () => store.get('nouveautes', 0) < NEWS_AT && h('div', { class: 'list news', 'data-k': 'news' }, newsRow('star', 'Nouveautés', `${FRESH} ajouts à découvrir`, openNews, 'news-open'));
 function openNews() {
   store.set('nouveautes', NEWS_AT);
   render();
-  openSheet('Nouveautés', () => [h('div', { class: 'list news' }, NEWS.map(([root, title, text]) => newsRow(root === 'paris' ? 'ticket' : root, title, text, () => { closeDialogs(); if (S.root !== root) goTab(root); }, `news-${title}`)))]);
+  const list = (some) => h('div', { class: 'list news' }, some.map(([root, title, text]) => newsRow(root === 'paris' ? 'ticket' : root, title, text, () => { closeDialogs(); if (S.root !== root) goTab(root); }, `news-${title}`)));
+  openSheet('Nouveautés', () => [list(NEWS.slice(0, FRESH)), h('section', null, h('h2', null, 'Un peu avant'), list(NEWS.slice(FRESH)))]);
 }
 
 /* ---------- Écrans d'accueil ---------- */

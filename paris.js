@@ -626,6 +626,7 @@ const PARIS = (() => {
         f.p != null && f.ok === undefined && h('button', { type: 'button', class: 'link', 'data-k': 'take', onclick: () => openLive({ ...Object.fromEntries(FIELDS.filter((x) => leg[x] != null && x !== 'u').map((x) => [x, leg[x]])) }) }, 'Enregistrer ce pari en direct'));
     }
     return h('div', { class: 'offer' }, h('span', { class: 'txt' }, h('small', null, o.text), h('b', null, o.gone ? o.gone : leg.p == null ? 'Pas d\'estimation pour ce pari' : `${percent(leg.p)} de chance, cote juste ${cote(leg.p)}`),
+      o.why && !o.gone && leg.p != null && h('small', null, o.why),
       o.line > 0 && !o.gone && h('button', { type: 'button', class: 'o-line', 'aria-label': `Ligne des bookmakers : ${dec(o.line)}. Régler le pari dessus`, onclick: () => { S.bet = { ...S.bet, dir: 'over' }; setN(Math.ceil(o.line)); } }, 'Ligne des bookmakers : ', h('b', { class: 'num' }, dec(o.line)))), !o.gone && addButton(leg));
   }
 

@@ -150,13 +150,15 @@ function forecast(g, m, p, k) {
     const all = (s) => total(p.games.map((x) => x[s])) + (last ? last[s] * last.n : 0);
     mean = 1.06 * (0.3 * mean + 0.7 * rate('sog') * ((all('g') + (300 * usual.g) / usual.sog) / (all('sog') + 300))); // 1,06 : sur 6 700 matchs de joueurs, le calcul seul annonçait un peu trop bas
   }
-  const lately = p.games.slice(-5), shots = k === 'sog';
-  mean *= (total(lately.map((x) => x.min)) / lately.length / rate('min')) ** (shots ? 0.6 : 1);
-  mean *= shots ? versus(m, foe, 'opp', 'sog') : versus(m, foe, 'opp', 'g') ** 0.5;
+  const lately = p.games.slice(-5), shots = k === 'sog', why = { base: mean / (total(p.games.map((x) => x[k])) / n) };
+  mean *= why.ice = (total(lately.map((x) => x.min)) / lately.length / rate('min')) ** (shots ? 0.6 : 1);
+  mean *= why.foe = shots ? versus(m, foe, 'opp', 'sog') : versus(m, foe, 'opp', 'g') ** 0.5;
   mean *= 1 + 0.02 * near;
   if (!shots && tiredTeam(g, m, p.side)) mean *= 0.95;
+  const alone = mean;
   mean = withBook(k, mean, m.lines?.get(`${p.id}|${k}`));
-  return { mean, spread: wide[k]?.(mean) ?? mean };
+  why.book = mean / alone;
+  return { why, mean, spread: wide[k]?.(mean) ?? mean };
 }
 function chance({ mean, spread }, n) {
   if (n <= 0) return 1;
