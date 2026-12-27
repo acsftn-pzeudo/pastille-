@@ -307,6 +307,9 @@ return {
 
   more: (comp, odds) => ({ win: E.fair(odds?.moneyline?.home?.close?.odds, odds?.moneyline?.away?.close?.odds) }),
   margin, edges, edge: 4,
+  // Lien de chaque stat avec l'écart de son équipe et avec le total du match (458 matchs). Deux coéquipiers ne sont pas liés : ce que l'un prend, l'autre ne l'a pas.
+  pull: { pts: [0.13, 0.16], reb: [0.09, -0.09], ast: [0.13, 0.12], tpm: [0.12, 0.1], stl: [0.03, 0], blk: [0.04, 0], pa: [0.16, 0.18], pr: [0.15, 0.1], pra: [0.17, 0.12], ra: [0.14, 0] },
+  split: [0.62, 0.78],
   issueNote: 'D\'après la cote des bookmakers. Sur les 458 matchs de la saison, les favoris annoncés à 70 % ont gagné 68 % du temps.',
   win: (g, r, state) => (state === 'pre' ? g.win && { home: g.win, text: 'Chance de gagner, selon les cotes' } : r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
   preview(g) {

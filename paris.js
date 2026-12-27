@@ -14,7 +14,7 @@ const PARIS = (() => {
   const legs = () => store.get('ticket', []).filter((l) => l.date > Date.now() - 432e5); // les vieux matchs sortent tout seuls
   const typed = { odds: '', stake: '', name: '' };
   const has = (leg) => legs().some((l) => same(l, leg));
-  const FIELDS = ['t', 's', 'id', 'who', 'name', 'color', 'gid', 'date', 'match', 'k', 'n', 'dir', 'p', 'parts', 'u'];
+  const FIELDS = ['t', 's', 'id', 'who', 'name', 'color', 'gid', 'date', 'match', 'k', 'n', 'dir', 'p', 'parts', 'side', 'u'];
   function setLegs(list) {
     store.set('ticket', list);
     typed.odds = ''; // autre combiné, autre cote
@@ -39,21 +39,63 @@ const PARIS = (() => {
 
   // Chance que tout passe. Entre joueurs différents on multiplie (vérifié sur la saison) ;
   // pour un même joueur, on regarde aussi les matchs où les deux seraient passés ensemble.
+  // Chance que des paris liés passent tous : loi normale à plusieurs dimensions, calculée en 300 tirages réguliers (toujours les mêmes, le chiffre ne tremble pas).
+  const bell = (z) => { const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.3275911 * x), end = (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x)) / 2; return z > 0 ? 1 - end : end; };
+  const unbell = (p) => { let low = -6, high = 6; for (let i = 0; i < 26; i += 1) { const mid = (low + high) / 2; if (bell(mid) < p) low = mid; else high = mid; } return (low + high) / 2; };
+  const STEPS = [2, 3, 5, 7, 11, 13, 17, 19].map(Math.sqrt);
+  function allPass(ps, tie) {
+    const L = [], z = ps.map((p) => unbell(Math.min(0.999, Math.max(0.001, p))));
+    for (let i = 0; i < z.length; i += 1) {
+      L[i] = [];
+      for (let j = 0; j <= i; j += 1) {
+        let v = i === j ? 1 : tie(i, j);
+        for (let k = 0; k < j; k += 1) v -= L[i][k] * L[j][k];
+        L[i][j] = i === j ? Math.sqrt(Math.max(v, 0.05)) : v / L[j][j];
+      }
+    }
+    let sum = 0;
+    for (let n = 1; n <= 300; n += 1) {
+      const y = []; let all = 1;
+      for (let i = 0; i < z.length; i += 1) {
+        const e = bell((z[i] - y.reduce((a, v, j) => a + v * L[i][j], 0)) / L[i][i]);
+        all *= e;
+        if (i < z.length - 1) y.push(unbell(Math.min(0.99999, Math.max(1e-5, e * ((n * STEPS[i % 8]) % 1)))));
+      }
+      sum += all;
+    }
+    return sum / 300;
+  }
+  // Un joueur marque plus souvent quand son équipe gagne : ce lien change la chance d'un combiné fait sur un seul match.
+  const lifts = new Map();
+  function lift(list) {
+    const { tie } = SPORTS[list[0].s] || {};
+    if (!tie || list.length < 2 || list.length > 8) return 1;
+    const ties = list.map((a, i) => list.slice(0, i).map((b) => tie(a, b)));
+    if (!ties.flat().some(Boolean)) return 1;
+    const name = JSON.stringify([list.map((l) => l.p.toFixed(3)), ties]);
+    if (!lifts.has(name)) { if (lifts.size > 200) lifts.clear(); lifts.set(name, allPass(list.map((l) => l.p), (i, j) => ties[i][j]) / allPass(list.map((l) => l.p), () => 0)); }
+    return lifts.get(name);
+  }
   function together(list) {
     if (!list.length || list.some((l) => l.p == null)) return null;
-    const groups = new Map();
-    list.forEach((l, i) => { const key = SPORTS[l.s]?.joint ? `${l.s}|${l.gid}` : l.t === 'p' ? `${l.s}|${l.id}` : `x${i}`; groups.set(key, [...(groups.get(key) || []), l]); });
+    const games = new Map();
+    list.forEach((l, i) => { const key = l.gid ? `${l.s}|${l.gid}` : `x${i}`; games.set(key, [...(games.get(key) || []), l]); });
     let all = 1;
-    for (const g of groups.values()) {
-      let c = g.reduce((a, l) => a * l.p, 1);
-      const n = g[0].u?.length;
-      const tied = g.length > 1 && SPORTS[g[0].s]?.joint?.(g);
-      if (tied) c = Math.min(c * tied, ...g.map((l) => l.p));
-      else if (g.length > 1 && n && g.every((l) => l.u?.length === n)) {
-        const seen = g[0].u.reduce((a, _, i) => a + g.reduce((b, l) => b * l.u[i], 1), 0) / n, trust = n / (n + 10);
-        c = Math.min(trust * seen + (1 - trust) * c, ...g.map((l) => l.p));
+    for (const game of games.values()) {
+      const joint = SPORTS[game[0].s]?.joint, groups = new Map();
+      game.forEach((l, i) => { const key = joint ? 'match' : l.t === 'p' ? l.id : `x${i}`; groups.set(key, [...(groups.get(key) || []), l]); });
+      let one = joint ? 1 : lift(game);
+      for (const g of groups.values()) {
+        let c = g.reduce((a, l) => a * l.p, 1);
+        const n = g[0].u?.length, tied = g.length > 1 && joint?.(g);
+        if (tied) c *= tied;
+        else if (g.length > 1 && n && g.every((l) => l.u?.length === n)) {
+          const seen = g[0].u.reduce((a, _, i) => a + g.reduce((b, l) => b * l.u[i], 1), 0) / n, trust = n / (n + 10);
+          c = trust * seen + (1 - trust) * c;
+        }
+        one *= Math.min(c, ...g.map((l) => l.p));
       }
-      all *= c;
+      all *= Math.min(one, ...game.map((l) => l.p));
     }
     return all;
   }
@@ -73,7 +115,7 @@ const PARIS = (() => {
     !SPORTS[l.s].started?.(l.gid) && addButton(l));
 
   // Le ticket avec les dernières infos connues (absents, matchs joués depuis) ; load = aller les chercher.
-  const fresh = (load) => legs().map((l) => { const f = SPORTS[l.s]?.refresh?.(l, load); return f ? { ...l, p: f.p, u: f.u, gone: f.gone } : l; });
+  const fresh = (load) => legs().map((l) => { const f = SPORTS[l.s]?.refresh?.(l, load); return f ? { ...l, p: f.p, u: f.u, side: f.side, gone: f.gone } : l; });
 
   // Barre du ticket : au-dessus des onglets, et en bas de la feuille ouverte.
   let painted = '';
@@ -115,8 +157,6 @@ const PARIS = (() => {
     const now = fresh(true);
     if (!now.length) return [h('div', { class: 'empty' }, h('b', null, 'Ticket vide'), 'Touche + à côté d\'un pari pour l\'ajouter ici. Ajoutes-en plusieurs pour faire un combiné.')];
     const c = together(now);
-    const games = now.map((l) => l.gid), players = now.filter((l) => l.t === 'p').map((l) => `${l.s}|${l.id}`);
-    const linked = now.some((l) => ['g', 'w'].includes(l.t) && games.filter((x) => x === l.gid).length > 1);
     const box = h('div', { id: 'verdict', class: 'stack', 'data-solid': true }, verdict(c));
     const again = () => box.replaceChildren(...verdict(c));
     const save = () => {
@@ -135,8 +175,7 @@ const PARIS = (() => {
       h('div', { class: 'card stack' },
         h('dl', { class: 'chances' }, h('div', null, h('dt', null, now.length > 1 ? 'Chance que tout passe' : 'Chance que ça passe'), h('dd', { class: 'num' }, c == null ? '–' : percent(c))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, c == null ? '–' : cote(c)))),
         c == null && h('p', { class: 'note' }, 'Un des paris ne peut pas être estimé (stat rare ou trop peu de matchs). Tu peux quand même l\'enregistrer.'),
-        now.some((l, i) => SPORTS[l.s]?.joint && now.findIndex((x) => x.gid === l.gid) < i) ? h('p', { class: 'note' }, 'Plusieurs paris sur le même match : le calcul tient compte de leur lien.') : new Set(players).size < players.length && h('p', { class: 'note' }, 'Plusieurs paris sur le même joueur : ils passent souvent ensemble, le calcul en tient compte.'),
-        linked && h('p', { class: 'note' }, 'Des paris de ce ticket dépendent du même match : la vraie chance peut être un peu différente.'),
+        now.some((l, i) => l.gid && now.findIndex((x) => x.gid === l.gid) < i) && h('p', { class: 'note' }, 'Plusieurs paris sur le même match : le calcul tient compte de leur lien.'),
         h('div', { class: 'two' }, field('Cote du bookmaker', 'odds', typed.odds, (v) => { typed.odds = v; again(); }, { placeholder: '1,85' }), field('Mise (€)', 'stake', typed.stake, (v) => { typed.stake = v; again(); }, { placeholder: '10' })),
         box, oops && oopsLine(),
         h('button', { type: 'button', class: 'primary', 'data-k': 'save', onclick: save }, 'Enregistrer dans Mes paris')),
@@ -189,7 +228,7 @@ const PARIS = (() => {
   }
   // Chance que tout le pari passe, maintenant. null si on ne sait pas (stat rare, ou même joueur dans deux lignes encore ouvertes).
   function chanceOfBet(b) {
-    const seen = new Set();
+    const seen = new Set(), open = [];
     let all = 1, going = false;
     for (const l of b.legs) {
       const f = follow(l);
@@ -199,9 +238,11 @@ const PARIS = (() => {
       const p = f.live ? f.p : l.p, key = l.t === 'p' ? `${l.s}|${l.id}` : `${l.gid}|${l.who}`;
       if (p == null || seen.has(key)) all = null;
       seen.add(key);
+      if (l.gid) open.push({ ...l, p });
       if (all != null) all *= p;
     }
-    return { going, p: all };
+    if (all) for (const gid of new Set(open.map((l) => l.gid))) all *= lift(open.filter((l) => l.gid === gid));
+    return { going, p: all && Math.min(all, ...open.map((l) => l.p)) };
   }
   // Va chercher les matchs des paris en cours, quatre à la fois ; vrai si un résultat vient d'être enregistré.
   function refresh() {
@@ -425,7 +466,7 @@ const PARIS = (() => {
       if (!/^((atp|wta)-\d{8}-)?\d+$/.test(l.gid) || !Number.isFinite(l.date) || !Number.isFinite(l.n) || !['over', 'under'].includes(l.dir)) return null;
       const from = SPORTS[l.s]?.peek ? l.s : 'nba';
       const common = { t: l.t, s: from, name: l.name.slice(0, 120), color: String(l.color), gid: l.gid, date: l.date, match: String(l.match || ''), n: l.n, dir: l.dir, p: Number.isFinite(l.p) ? l.p : null, res };
-      if (l.t === 'p') return /^((atp|wta):[a-z0-9-]+|\d+)$/.test(l.id) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, k: l.k, ...(Array.isArray(l.parts) && l.parts.length === 3 && l.parts.every((x) => x >= 0 && x <= 1) && { parts: l.parts }) } : null;
+      if (l.t === 'p') return /^((atp|wta):[a-z0-9-]+|\d+)$/.test(l.id) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }), ...(Array.isArray(l.parts) && l.parts.length === 3 && l.parts.every((x) => x >= 0 && x <= 1) && { parts: l.parts }) } : null;
       if (l.t === 'w') return ['home', 'away'].includes(l.who) && Number.isInteger(l.n) ? { ...common, who: l.who } : null;
       return l.t === 'g' && ['both', 'home', 'away'].includes(l.who) ? { ...common, who: l.who } : null;
     });

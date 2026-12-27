@@ -316,8 +316,21 @@ function hitWeights(p, k, dir, c) {
 const matchName = (g) => `${g.away.name} - ${g.home.name}`;
 const legOf = (g, p, k, n, dir, c) => ({
   t: 'p', s: key, id: p.id, name: p.name, color: p.color, gid: g.id, date: Number(g.date), match: matchName(g), k, n, dir,
-  p: c, u: c != null && p.games ? hitWeights(p, k, dir, c) : null,
+  p: c, u: c != null && p.games ? hitWeights(p, k, dir, c) : null, side: p.side,
 });
+/* Lien entre deux paris d'un même match, de −1 à 1. Chaque pari est placé sur deux axes indépendants : l'écart au score et le total.
+   Mesuré sur la saison en cours, puis vérifié sur des matchs qui n'avaient pas servi à la mesure. */
+const axes = (l) => {
+  if (l.t === 'w') return [l.who === 'home' ? 1 : -1, 0];
+  if (l.t === 'g') return l.who === 'both' ? [0, 1] : [l.who === 'home' ? C.split[0] : -C.split[0], C.split[1]];
+  const [gap, total] = C.pull[l.k] || [0, 0];
+  return l.side == null ? [0, total] : [l.side ? gap : -gap, total];
+};
+function tie(a, b) {
+  if (a.t === 'p' && b.t === 'p' && (a.id === b.id || a.side == null || b.side == null)) return 0; // même joueur : voir hitWeights
+  const [x, y] = [axes(a), axes(b)], r = a.t === 'p' && b.t === 'p' ? C.mates?.(a.k, b.k, a.side === b.side) || 0 : x[0] * y[0] + x[1] * y[1];
+  return Math.max(-0.95, Math.min(0.95, a.dir === b.dir ? r : -r));
+}
 
 // Un double-double garde ses trois morceaux, pour recalculer la chance pendant le match.
 const withParts = (leg, f) => (f?.parts ? { ...leg, parts: f.parts.map((x) => Math.round(1e3 * x) / 1e3) } : leg);
@@ -887,6 +900,7 @@ SPORTS[key] = {
       line: known && box.value.lines?.get(`${p.id}|${bet.stat}`)?.at, started: began(g), text: `${began(g) ? '' : `${dayWord(g.date)} `}${g.home.id === p.team ? 'vs' : '@'} ${(g.home.id === p.team ? g.away : g.home).name}`,
     };
   },
+  tie,
   // Recalcule un pari du ticket avec les dernières infos ; null si on ne peut pas (encore).
   refresh(leg, load) {
     const g = (day(), findGame(leg.gid));

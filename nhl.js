@@ -347,9 +347,16 @@ const share = (list) => { const l = list.filter((x) => x.sa != null), shots = to
 const dash = (v) => v ?? '–';
 const of = (p) => (p.kind === 'G' ? ['sv', Math.max(1, Math.floor(p.mean?.sv || 25))] : ['pts', 1]);
 
+const MATES = { 'a,a': 0.09, 'a,g': 0.15, 'a,pts': 0.16, 'g,pts': 0.11, 'pts,pts': 0.2, 'ppp,ppp': 0.45, 'ppp,pts': 0.16, 'a,ppp': 0.13, 'g,ppp': 0.07 }; // un but a souvent deux passeurs
+const RIVALS = { 'sog,sv': 0.26 }; // plus il y a de tirs, plus le gardien d'en face arrête
+
 return {
   stats: STATS, lines: LINES, picks: ['sog', 'pts', 'g', 'a', 'sv'], averages: ['pts', 'sog', 'sv'], positions: POSITIONS, time: 'toi',
   margin, edges: () => [-2, -1, 2, 3, 4], edge: 1,
+  // Lien de chaque stat avec l'écart de son équipe et avec le total du match, puis entre deux joueurs (557 matchs).
+  pull: { g: [0.24, 0.22], a: [0.29, 0.28], pts: [0.37, 0.35], ppp: [0.18, 0.24], sog: [0.03, 0.05], sv: [0.15, 0] },
+  split: [0.73, 0.68],
+  mates: (a, b, same) => (same ? MATES : RIVALS)[[a, b].sort().join()],
   issueNote: 'D\'après la cote des bookmakers, prolongation et tirs au but compris. Sur les 557 matchs de la saison, les favoris annoncés à 61 % ont gagné 64 % du temps.',
   row, clock, more, teams, read, regular, forecast, chance, lineup, core, before, total: goals, inks,
   means: goalies,

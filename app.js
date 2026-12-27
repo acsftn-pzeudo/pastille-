@@ -541,6 +541,7 @@ function setSky() {
 const NEWS_AT = 1;
 const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
+  ['paris', 'Combiné sur un même match', 'La chance annoncée tient compte du lien entre tes paris.'],
   ['nba', 'En hausse ce soir', 'Les joueurs attendus loin de leur moyenne, et pourquoi.'],
   ['nba', 'Lignes des bookmakers', 'Elles rendent les prévisions NBA plus justes. Tu les vois sur la fiche du joueur.'],
   ['nba', 'Double-double', 'La chance du soir sur la fiche du joueur, et une liste dans les meilleurs paris.'],
