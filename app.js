@@ -196,6 +196,7 @@ function writeHash() {
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function goTab(root) {
+  queued?.();
   if (S.root === root && !S.player) { closeDialogs(); scrollTo({ top: 0, behavior: calm.matches ? 'instant' : 'smooth' }); return; }
   move('tab', () => {
     closeDialogs();
@@ -213,6 +214,7 @@ function setSport(key) {
 }
 // Ouvre un joueur depuis l'interface : le bouton retour ramène à l'écran d'avant.
 function visit(key, p, bet, period = null) {
+  queued?.();
   const first = !S.player;
   if (first) S.rootY = scrollY;
   move('push', () => {
@@ -570,12 +572,18 @@ function toast(text, action, run) {
 }
 
 // Glissement entre écrans, comme une appli ; changement direct si le navigateur ne sait pas faire.
+// queued : le changement qui attend l'animation. Un geste suivant, ou une animation qui cale, le fait passer tout de suite.
+let queued = null, moving = null;
 function move(kind, fn) {
+  queued?.();
   if (!document.startViewTransition || calm.matches || document.hidden) { fn(); return; }
   document.documentElement.dataset.nav = wide.matches ? 'tab' : kind;
-  const change = document.startViewTransition(() => { fn(); });
+  const go = () => { if (queued === go) { queued = null; fn(); } };
+  queued = go;
+  const change = moving = document.startViewTransition(go);
+  setTimeout(() => { if (queued === go) { change.skipTransition(); go(); } }, 250);
   change.ready.catch(() => { /* transition sautée : l'écran est quand même à jour */ });
-  change.finished.catch(() => {}).then(() => { delete document.documentElement.dataset.nav; });
+  change.finished.catch(() => {}).then(() => { if (moving === change) delete document.documentElement.dataset.nav; });
 }
 
 function render() {

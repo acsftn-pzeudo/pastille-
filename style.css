@@ -907,6 +907,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 
 /* Passage d'un écran à l'autre */
 .tabbar { view-transition-name: tabs; }
+::view-transition { pointer-events: none; } /* l'écran répond au doigt pendant l'animation */
 ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .36s; animation-timing-function: var(--spring); }
 ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
 ::view-transition-group(tabs) { z-index: 2; }
