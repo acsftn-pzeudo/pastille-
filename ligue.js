@@ -432,7 +432,7 @@ function picksNow(g, box) {
   if (ready.get(g.id)?.look !== look) ready.set(g.id, { look, list: picksOf(g, box.value) });
   return ready.get(g.id).list;
 }
-const choice = { total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0, line: '', way: 'over' };
+const choice = { reg: null, total: 'both', dir: 'over', kind: 'all', level: 0.8, game: 'all', shown: 0, line: '', way: 'over' };
 const pick = (k, v) => () => { choice[k] = v; if (k !== 'shown') choice.shown = 0; redraw(); };
 // Le meilleur pari de chaque joueur, du plus probable au moins probable.
 function rankPicks(list, kind = choice.kind, level = C.rare[kind] ? 'solo' : kind === 'serie' ? 'serie' : choice.level) {
@@ -442,29 +442,33 @@ function rankPicks(list, kind = choice.kind, level = C.rare[kind] ? 'solo' : kin
 }
 
 /* ---------- Analyse d'un match : cartes ---------- */
+// La règle de ton bookmaker ne change pas d'un match à l'autre : le choix est retenu.
+const sixtyOn = () => Boolean(C.sixty && (choice.reg ??= store.get('duree', 0)));
+const spanSeg = () => seg('Durée comptée', [[0, 'Tout le match'], [1, '60 minutes']], choice.reg, (v) => { store.set('duree', v); pick('reg', v)(); });
 function totalCard(g, m, results) {
-  const T = C.total, e = T.expected(g, m.league, results), { dir } = choice, both = choice.total === 'both';
+  const T = C.total, e = T.expected(g, m.league, results), { dir } = choice, both = choice.total === 'both', reg = sixtyOn() ? 1 : 0, cut = reg ? C.sixty(e).draw : 0; // reg : 60 minutes, sans le but de la prolongation
   const line = e.line ?? e.total, name = T.word[0].toUpperCase() + T.word.slice(1);
   const over = (list) => { const ten = list.slice(-10); return `${ten.filter((r) => r.us + r.them > line).length}/${ten.length}`; };
   const met = results[0].filter((r) => r.opp === g.home.id);
   const team = (t, v) => h('div', { class: 'x-team' }, teamBadge(t.abbr), h('b', { class: 'num' }, T.show(v)), h('small', null, t.name));
   const who = both ? null : g[choice.total];
   const rung = (n) => {
-    const c = dir === 'over' ? T.over(e, choice.total, n) : 1 - T.over(e, choice.total, n + 1);
-    const leg = { t: 'g', s: key, who: choice.total, name: who ? `${name} ${ofThe(who)}` : `Total de ${T.word}`, color: (who || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir, p: c };
+    const c = dir === 'over' ? T.over(e, choice.total, n, reg) : 1 - T.over(e, choice.total, n + 1, reg);
+    const leg = { t: 'g', s: key, who: choice.total, name: who ? `${name} ${ofThe(who)}` : `Total de ${T.word}`, color: (who || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir, p: c, ...(reg && { reg }) };
     return h('button', { type: 'button', class: 'rung', 'data-k': `t-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${n} ${T.word} ou ${dir === 'over' ? 'plus' : 'moins'}, ${percent(c)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
       h('b', { class: 'num' }, `${n}${dir === 'over' ? '+' : '−'}`), h('small', null, percent(c)), track(c * 100));
   };
   return h('section', { class: 'card stack' },
     h('h2', null, `${name} du match`),
-    h('div', { class: 'x-score' }, team(g.away, e.away), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, T.sum(e))), team(g.home, e.home)),
+    h('div', { class: 'x-score' }, team(g.away, e.away - cut / 2), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, T.sum(cut ? { ...e, total: e.total - cut } : e))), team(g.home, e.home - cut / 2)),
+    C.sixty && spanSeg(),
     seg(`${name} de`, [['both', 'Les deux'], ['away', g.away.name], ['home', g.home.name]], choice.total, (v) => pick('total', v)()),
     seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], dir, (v) => pick('dir', v)()),
     h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque total', 'data-rail': `x-${choice.total}` }, T.marks(e, choice.total, dir).sort((a, b) => a - b).map(rung)),
     results[0].length > 0 && h('dl', { class: 'x-facts' },
       h('div', null, h('dt', null, `Plus de ${dec(line)} ${T.word}, 10 derniers`), h('dd', null, `${g.away.name} ${over(results[0])}, ${g.home.name} ${over(results[1])}`)),
       met.length > 0 && h('div', null, h('dt', null, 'Déjà joué cette saison'), h('dd', null, met.map((r) => (r.us > r.them ? `${g.away.name} ${r.us}-${r.them}` : `${g.home.name} ${r.them}-${r.us}`)).join(', ')))),
-    h('p', { class: 'note' }, `${T.note(e)} Touche un palier pour l'ajouter au ticket.`));
+    h('p', { class: 'note' }, `${T.note(e, reg)} Touche un palier pour l'ajouter au ticket.`));
 }
 
 /* Vainqueur et handicap. n = l'écart minimum pour que le pari passe : 1 = victoire, 5 = handicap −4,5, −4 = handicap +4,5.
@@ -661,10 +665,10 @@ function board(g, r, lost) {
 // Total et handicap recalculés pendant le match, avec la cote juste : à comparer aux cotes en direct du bookmaker.
 function nowCard(g, r) {
   if (r.state !== 'in' || !g.line || !g.win) return null;
-  const T = C.total, e = T.expected(g, null), who = choice.now || 'both', all = who === 'both', under = all && choice.dir === 'under', score = all ? r.home + r.away : who === 'home' ? r.home - r.away : r.away - r.home;
+  const T = C.total, e = T.expected(g, null), who = choice.now || 'both', all = who === 'both', under = all && choice.dir === 'under', reg = all && sixtyOn() && !r.sixty ? 1 : 0, score = all ? r.home + r.away : who === 'home' ? r.home - r.away : r.away - r.home;
   const at = (n) => { // chance d'avoir au moins n (total, ou écart pour l'équipe choisie)
-    const p = Math.min(0.9999, Math.max(1e-4, all ? T.over(e, 'both', n) : lead(e, g, who, n)));
-    return C.sport.chanceNow(all ? { t: 'g', who, n, dir: 'over', p } : { t: 'w', who, n, dir: 'over', p }, r);
+    const p = Math.min(0.9999, Math.max(1e-4, all ? T.over(e, 'both', n, reg) : lead(e, g, who, n)));
+    return C.sport.chanceNow(all ? { t: 'g', who, n, dir: 'over', p, reg } : { t: 'w', who, n, dir: 'over', p }, r);
   };
   // Premier palier qui n'est pas déjà quasi sûr, trouvé par moitiés : en début de match il est à 180 points du score.
   const list = [];
@@ -679,12 +683,13 @@ function nowCard(g, r) {
   const best = [0.85, 0.75, 0.65, 0.5, 0.35, 0.25, 0.15].map((t) => [...list].sort((a, b) => Math.abs(a.c - t) - Math.abs(b.c - t))[0]), shown = list.filter((x) => best.includes(x) || (!all && x.n === 1));
   const leg = (n) => {
     if (!all) return winLeg(e, g, who, n);
-    const p = T.over(e, 'both', n);
-    return { t: 'g', s: key, who, name: `Total de ${T.word}`, color: g.home.color, gid: g.id, date: Number(g.date), match: matchName(g), n: under ? n - 1 : n, dir: under ? 'under' : 'over', p: under ? 1 - p : p };
+    const p = T.over(e, 'both', n, reg);
+    return { t: 'g', s: key, who, name: `Total de ${T.word}`, color: g.home.color, gid: g.id, date: Number(g.date), match: matchName(g), n: under ? n - 1 : n, dir: under ? 'under' : 'over', p: under ? 1 - p : p, ...(reg && { reg }) };
   };
   const rung = ({ n, c }) => { const p = under ? 1 - c : c, name = all ? `${under ? n - 1 : n} ${T.word} ou ${under ? 'moins' : 'plus'}` : n === 1 ? 'victoire' : `handicap ${PARIS.edge(n)}`; return h('button', { type: 'button', class: 'rung still', 'data-k': `now-${n}`, 'aria-label': `${name}, ${percent(p)}, enregistrer ce pari en direct`, onclick: () => PARIS.openLive(leg(n)) }, h('b', { class: 'num' }, all ? (under ? `${n - 1}−` : `${n}+`) : n === 1 ? 'Victoire' : PARIS.edge(n)), h('small', null, percent(p)), h('small', { class: 'odd' }, `cote ${cote(p)}`)); };
   return h('section', { class: 'card stack', 'data-k': 'now' }, h('h2', null, 'Chances en direct'),
     seg('Pari en direct', [['both', `Total ${T.word}`], ['away', g.away.name], ['home', g.home.name]], who, (v) => pick('now', v)()),
+    all && C.sixty && !r.sixty && spanSeg(),
     all && seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], choice.dir, (v) => pick('dir', v)()),
     shown.length ? h('div', { class: 'scrollx ladder', 'data-rail': `now-${who}` }, shown.map(rung)) : h('p', { class: 'empty' }, 'Plus rien à jouer sur ce pari.'),
     C.sixty && !r.sixty && r.at < 3600 && [h('h3', { class: 'sub' }, 'Au bout des 60 minutes (1 N 2)'), sixtyRow(g, C.sixty(e), (leg) => ({ onclick: () => PARIS.openLive(leg) }), (leg) => C.sport.chanceNow(leg, r))],
@@ -1113,7 +1118,7 @@ SPORTS[key] = {
     if (leg.t !== 'p') { // vainqueur, handicap, total : d'après les cotes du moment
       if (g?.state !== 'pre' || !g.line || (leg.t !== 'g' && !g.win)) return null;
       const e = C.total.expected(g, null);
-      return { ...leg, p: leg.t === 'r' ? C.sixty(e)[leg.who] : leg.t === 'w' ? lead(e, g, leg.who, leg.n) : leg.dir === 'over' ? C.total.over(e, leg.who, leg.n) : 1 - C.total.over(e, leg.who, leg.n + 1) };
+      return { ...leg, p: leg.t === 'r' ? C.sixty(e)[leg.who] : leg.t === 'w' ? lead(e, g, leg.who, leg.n) : leg.dir === 'over' ? C.total.over(e, leg.who, leg.n, leg.reg) : 1 - C.total.over(e, leg.who, leg.n + 1, leg.reg) };
     }
     const m = known(), p = m && m.players.find((x) => x.id === leg.id);
     return p ? { ...legFor(g, m, p, { stat: leg.k, n: leg.n, dir: leg.dir }), gone: absent(p) && goneText(p) } : null;
