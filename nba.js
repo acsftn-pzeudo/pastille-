@@ -358,11 +358,11 @@ return {
 
   profiles: [{ k: 'pts', who: 'Scoreurs', word: 'points' }, { k: 'tpm', who: 'Tireurs à 3 points', word: 'paniers à 3 points' }, { k: 'reb', who: 'Rebondeurs', word: 'rebonds' }, { k: 'ast', who: 'Passeurs', word: 'passes' }, { k: 'stl', who: 'Voleurs de ballon', word: 'interceptions' }, { k: 'blk', who: 'Contreurs', word: 'contres' }],
   duel: [['Points marqués', 'own', 'pts', 1], ['Points encaissés', 'opp', 'pts', -1], ['Rythme', 'own', 'pace', 0], ['Rebonds', 'own', 'reb', 1], ['Passes', 'own', 'ast', 1], ['3 points réussis', 'own', 'tpm', 1]],
-  method: 'Les chances viennent des matchs du joueur cette saison (les récents comptent plus), de la défense en face, des absents et, dès qu\'elles sortent, des lignes des bookmakers. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Même à 80 %, ça rate 1 fois sur 5.',
+  method: 'Même à 80 %, un pari rate 1 fois sur 5. Les chances viennent des matchs du joueur cette saison (les récents comptent plus), de la défense en face, des absents et, dès qu\'elles sortent, des lignes des bookmakers. Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps.',
   serieNote: 'En rejouant 49 jours de cette saison, ces paris passaient à 77 % pour 76 % annoncés.',
   claim: 'En rejouant 49 jours de cette saison, les 10 premiers paris de la liste passaient à 91 % en Prudent, 80 % en Moyen et 65 % en Osé.',
   moveNote: 'D\'après les lignes des bookmakers et les absents. En rejouant 47 jours, les joueurs attendus au moins 25 % au-dessus de leur moyenne de points (10,7) en ont mis 15,0, pour 14,4 prévus.',
-  oddsNote: 'Attention : sur 342 matchs vérifiés, jouer les 7 000 cotes qui semblaient trop généreuses aurait quand même fait perdre 4 % des mises.',
+  oddsNote: 'Sur 342 matchs vérifiés, jouer les 7 000 cotes qui semblaient trop généreuses aurait quand même fait perdre 4 % des mises.',
 
   more: (comp, odds) => ({ win: E.fair(odds?.moneyline?.home?.close?.odds, odds?.moneyline?.away?.close?.odds) }),
   margin, edges, edge: 4,

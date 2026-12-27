@@ -120,7 +120,8 @@ button.field:active { background: var(--press); }
 .item:has(> .ava) + .item::before { left: 68px; }
 button.item:active, .item[aria-selected="true"] { background: var(--fill); }
 .ava { --size: 40px; position: relative; flex: none; width: var(--size); height: var(--size); border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--c); color: var(--on); font-size: calc(var(--size) * .36); font-weight: 600; }
-.ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--c); }
+.ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: var(--c); opacity: 0; }
+.ava img[data-in] { opacity: 1; }
 @media (prefers-color-scheme: dark) { .ava::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); } } /* équipes noires sur fond noir */
 .glyph { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--fill); color: var(--tint); }
 .tag { flex: none; padding: 4px 9px; border-radius: 8px; background: var(--warn-fill); color: var(--warn); font-size: 13px; font-weight: 600; line-height: 1.2; }
@@ -264,6 +265,13 @@ section > .rail + .note, section > .minis + .note, section > .more + .note { mar
 .empty b { color: var(--ink); font-size: 20px; }
 .note { text-wrap: pretty; color: var(--ink-2); font-size: 14px; }
 .note small { font-size: inherit; }
+.tile:has(img[data-in]) .t-none { display: none; }
+.tell summary { padding: 6px 0; margin: -6px 0; list-style: none; cursor: pointer; }
+.tell summary::-webkit-details-marker { display: none; }
+.tell summary span { color: var(--tint); font-weight: 500; white-space: nowrap; }
+.tell summary:active span { opacity: .5; }
+.tell[open] summary span { display: none; }
+.tell p { margin-top: 8px; }
 .good { color: var(--good-ink); }
 .bad { color: var(--bad-ink); }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
@@ -881,6 +889,8 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .b-foot::after { right: -25px; }
 .b-detail { display: grid; gap: 14px; }
 .card h3 { font-size: 15px; }
+.seg.mini { flex: none; min-width: 148px; }
+.seg.mini button { min-height: 38px; }
 .seg.small button { font-size: 13px; letter-spacing: -.02em; }
 .link.bad { color: var(--bad-ink); }
 .bilan { border-radius: 22px; }

@@ -297,7 +297,7 @@ function gapCard(e, m, f, names) {
     seg('Handicap pour', names.map((x, i) => [i, x]), who, (i) => { view.gap = { m: m.i, i }; redraw(); }),
     h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque handicap', 'data-rail': `gap-${who}` }, list.map(([n, leg]) => h('button', { type: 'button', class: 'rung', 'data-k': `gap-${who}-${n}`, disabled: /^duel/.test(m.i), 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${names[who]}, handicap ${PARIS.edge(n)}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
       h('b', { class: 'num' }, PARIS.edge(n)), h('small', null, percent(leg.p)), track(leg.p * 100)))),
-    h('p', { class: 'note' }, `−3,5 : ${names[who]} doit gagner au moins 4 jeux de plus que l'autre sur tout le match. +3,5 : l'autre peut avoir 3 jeux d'avance, pas plus. Vérifié sur 3 125 matchs : 35 % annoncé, 34 % en vrai.`));
+    explain(`Handicap −3,5 : ${names[who]} doit gagner au moins 4 jeux de plus que l'autre sur tout le match. +3,5 : l'autre peut avoir 3 jeux d'avance, pas plus. Vérifié sur 3 125 matchs : 35 % annoncé, 34 % en vrai.`));
 }
 // Ce que le site attend du match, et les paris qui vont avec.
 function outlook(e, m, both) {
@@ -320,7 +320,7 @@ function outlook(e, m, both) {
       h('dl', { class: 'facts' }, fact('Jeux', dec(f.games())), fact('Tie-break', percent(f.chance('tb', 0, 1))), fact(f.need === 3 ? '5 sets' : '3 sets', percent(f.chance('st', 0, 2 * f.need - 1)))),
       h('div', { class: 'scores' }, scores.map(({ x, y, p }) => h('div', { 'data-k': `${x}-${y}` }, h('span', null, `${names[x > y ? 0 : 1]} ${Math.max(x, y)}-${Math.min(x, y)}`), h('b', { class: 'num' }, percent(p)), track(100 * p)))),
       aces.every((x) => x != null) && h('p', { class: 'note' }, `Aces attendus : ${names[0]} ${dec(aces[0])}, ${names[1]} ${dec(aces[1])}.`),
-      h('p', { class: 'note' }, 'Calculé avec les résultats, la surface, le classement et la qualité de service. Vérifié sur plus de 20 000 matchs depuis 2023 : quand il annonce 75 %, ça arrive environ 3 fois sur 4.')),
+      explain('Quand le site annonce 75 %, ça arrive environ 3 fois sur 4. Vérifié sur plus de 20 000 matchs depuis 2023. Calculé avec les résultats, la surface, le classement et la qualité de service.')),
     m.st === 'pre' && gapCard(e, m, f, names),
   ].filter(Boolean);
 }

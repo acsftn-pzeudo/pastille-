@@ -534,7 +534,7 @@ return {
     { k: 'sv', who: 'Gardien', min: 1, text: (t, v, place) => `Contre ${the(t)}, les gardiens font ${v} arrêts par match, ${place} plus gros total des 32 équipes.` },
   ],
   duel: [['Buts marqués', 'own', 'g', 1], ['Buts encaissés', 'opp', 'g', -1], ['Tirs cadrés', 'own', 'sog', 1], ['Tirs subis', 'opp', 'sog', -1], ['Supériorités réussies', 'own', 'pp', 1, ' %'], ['Infériorités tenues', 'own', 'pk', 1, ' %']],
-  method: 'Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent, de l\'équipe en face et, dès qu\'elles sortent, des lignes des bookmakers (points, passes, tirs). Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute. Même à 80 %, ça rate 1 fois sur 5.',
+  method: 'Même à 80 %, un pari rate 1 fois sur 5. Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent, de l\'équipe en face et, dès qu\'elles sortent, des lignes des bookmakers (points, passes, tirs). Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute.',
   serieNote: 'En rejouant 58 jours de cette saison, ces paris passaient à 66 % pour 64 % annoncés.',
   claim: 'En rejouant 58 jours de cette saison, les 10 premiers paris de la liste passaient à 86 % en Prudent, 74 % en Moyen et 70 % en Osé.',
 

@@ -413,8 +413,8 @@ const icon = (name, cls = '') => s('svg', { class: `i ${cls}`, 'aria-hidden': 't
 // Infos séparées par des points : chaque info passe à la ligne d'un bloc, sans point oublié au bout.
 const bits = (list) => h('span', { class: 'bits' }, list.filter(Boolean).map((x) => h('span', null, x)));
 // Une photo n'est demandée que lorsqu'on s'en approche : l'accueil en compte des dizaines, presque toutes hors écran.
-const photo = (src, now) => h('img', { alt: '', loading: now ? null : 'lazy', src, decoding: 'async', onerror: (e) => e.target.remove() });
-const small = (src) => src.replace('w=350&h=254', 'w=160&h=116'); // cinq fois plus léger, bien assez pour une pastille
+const photo = (src, now) => h('img', { alt: '', loading: now ? null : 'lazy', src, decoding: 'async', onload: (e) => { e.target.dataset.in = ''; }, onerror: (e) => e.target.remove() }); // data-in : arrivée, elle peut couvrir les initiales
+const small = (src) => src.replace('w=350&h=254', 'w=160&h=116').replace(/^(https:\/\/a\.espncdn\.com)(\/i\/headshots\/tennis\/.+\.png)$/, '$1/combiner/i?img=$2&w=160&h=116'); // cinq fois plus léger, bien assez pour une pastille
 function avatar(p) {
   const color = /^[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '4a5160';
   const [r, g, b] = [0, 2, 4].map((i) => { const v = Number.parseInt(color.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -427,6 +427,12 @@ const update = (fn) => () => { fn(); render(); };
 const chevron = () => icon('next', 'go');
 const seg = (label, options, value, onpick, cls = '') => h('div', { class: `seg ${cls}`, role: 'group', 'aria-label': label, 'data-k': `seg-${label}`, style: `--n:${options.length};--i:${options.findIndex(([v]) => v === value)}` },
   h('i', { class: 'thumb' }), options.map(([v, t]) => h('button', { type: 'button', 'data-k': `${label}-${v}`, 'aria-pressed': String(v === value), onclick: () => onpick(v) }, t)));
+// Une explication : la première phrase reste visible, la suite s'ouvre au toucher. Ce qui compte vient donc en premier.
+function explain(text) {
+  const at = text.search(/[.!?] (?=[A-ZÀ-Ý«+−])/) + 1, more = at && text.slice(at + 1);
+  if (!more || more.length < 45) return h('p', { class: 'note' }, text);
+  return h('details', { class: 'tell' }, h('summary', { class: 'note' }, `${text.slice(0, at)} `, h('span', null, 'En savoir plus')), h('p', { class: 'note' }, more));
+}
 const track = (rate) => h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { style: `width:${rate}%` }));
 
 // Met l'écran à jour sans le reconstruire : seul ce qui change est touché. Les photos ne clignotent pas,
@@ -435,7 +441,7 @@ const track = (rate) => h('span', { class: 'track', 'aria-hidden': 'true' }, h('
 const sign = (n) => (n.nodeType === 3 ? '#' : `${n.nodeName}|${n.dataset?.k || n.dataset?.rail || ''}|${(n.getAttribute('class') || '').split(' ')[0]}|${n.id}`);
 function morph(a, b) {
   if (a.nodeType === 3) { if (a.data !== b.data) { a.data = b.data; roll(a.parentElement); } return; }
-  for (const { name } of [...a.attributes]) if (name !== 'open' && !b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name } of [...a.attributes]) if (name !== 'open' && name !== 'data-in' && !b.hasAttribute(name)) a.removeAttribute(name);
   for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
   for (const k of new Set([...(a.does || []), ...(b.does || [])])) a[k] = b[k];
   a.does = b.does;
@@ -545,7 +551,7 @@ const personRow = (p, sub, onclick, extra) => h('button', { type: 'button', clas
 const skeletonList = (n) => h('div', { class: 'list', 'aria-label': 'Chargement' }, Array.from({ length: n }, () => h('div', { class: 'item' }, h('i', { class: 'ghost g-dot' }), h('i', { class: 'ghost g-bar' }))));
 const tile = (p, value, unit, onclick, sup) => h('button', { type: 'button', class: 'tile', style: `--team:${deep(p.color)}`, onclick },
   h('span', { class: 't-num num' }, value, sup && h('sup', null, sup)), h('small', null, unit), h('b', null, p.name),
-  photoOf(p) ? photo(photoOf(p)) : h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')));
+  h('span', { class: 't-none', 'aria-hidden': 'true' }, p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')), photoOf(p) && photo(photoOf(p)));
 const beadText = (g, st, ok) => (st.fixed ? (ok ? '✓' : '✗') : String(st.get(g)));
 // Le match qui vient de se jouer (moins de 20 h) : au réveil, on voit tout de suite qui a joué et ce que ça a donné.
 const isFresh = (d) => Date.now() - d < 72e6;
@@ -971,7 +977,7 @@ function splitsView() {
       return h('button', { type: 'button', class: 'cmp', 'data-k': `cmp-${v}`, 'aria-pressed': String(on), onclick: update(() => { S.filters = { ...S.filters, [now.key]: on ? 'all' : v }; S.showAll = false; }) },
         h('span', { class: 'c-name' }, t), h('span', { class: 'c-hits' }, `${hits}/${l.length}`), h('b', { class: 'num' }, `${rate} %`), x ? h('small', { class: 'c-more' }, about(l, x)) : like?.[now.key] === v && h('small', { class: 'c-more next-up' }, now.key === 'opp' ? 'Prochain adversaire' : 'Comme au prochain match'), track(rate));
     })),
-    now.rows.length > 0 && h('p', { class: 'note' }, alone ? 'Les matchs qu\'un coéquipier a manqués alors qu\'il était dans l\'équipe ; ceux qui sont absents en ce moment passent en premier. Touche une ligne pour ne garder que ces matchs.' : [now.note, 'Touche une ligne pour ne garder que ces matchs.'].filter(Boolean).join(' ')));
+    now.rows.length > 0 && explain(['Touche une ligne pour ne garder que ces matchs.', alone ? 'Ici, les matchs qu\'un coéquipier a manqués alors qu\'il était dans l\'équipe ; ceux qui sont absents en ce moment passent en premier.' : now.note].filter(Boolean).join(' ')));
 }
 
 function meansView() {

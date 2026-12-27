@@ -459,16 +459,15 @@ function totalCard(g, m, results) {
       h('b', { class: 'num' }, `${n}${dir === 'over' ? '+' : '−'}`), h('small', null, percent(c)), track(c * 100));
   };
   return h('section', { class: 'card stack' },
-    h('h2', null, `${name} du match`),
+    h('div', { class: 'line' }, h('h2', null, `${name} du match`), seg('Sens', [['over', 'Plus'], ['under', 'Moins']], dir, (v) => pick('dir', v)(), 'mini')),
     h('div', { class: 'x-score' }, team(g.away, T.mean(e, 'away', reg)), h('div', { class: 'x-mid' }, h('small', null, 'Total attendu'), h('b', { class: 'num' }, T.sum(reg ? { ...e, total: T.mean(e, 'both', reg) } : e))), team(g.home, T.mean(e, 'home', reg))),
     spanSeg(reg),
     seg(`${name} de`, [['both', 'Les deux'], ['away', g.away.name], ['home', g.home.name]], choice.total, (v) => pick('total', v)()),
-    seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], dir, (v) => pick('dir', v)()),
     h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque total', 'data-rail': `x-${choice.total}` }, T.marks(e, choice.total, dir, reg).sort((a, b) => a - b).map(rung)),
     !part && results[0].length > 0 && h('dl', { class: 'x-facts' },
       h('div', null, h('dt', null, `Plus de ${dec(line)} ${T.word}, 10 derniers`), h('dd', null, `${g.away.name} ${over(results[0])}, ${g.home.name} ${over(results[1])}`)),
       met.length > 0 && h('div', null, h('dt', null, 'Déjà joué cette saison'), h('dd', null, met.map((r) => (r.us > r.them ? `${g.away.name} ${r.us}-${r.them}` : `${g.home.name} ${r.them}-${r.us}`)).join(', ')))),
-    h('p', { class: 'note' }, `${T.note(e, reg)} Touche un palier pour l'ajouter au ticket.`));
+    explain(`Touche un palier pour l'ajouter au ticket. ${T.note(e, reg)}`));
 }
 
 /* Vainqueur et handicap. n = l'écart minimum pour que le pari passe : 1 = victoire, 5 = handicap −4,5, −4 = handicap +4,5.
@@ -503,11 +502,11 @@ function issueCard(g, m, results) {
   };
   const third = choice.third || 0, three = C.sixty?.(e, third);
   return h('section', { class: 'card stack' }, h('h2', null, 'Qui va gagner ?'), C.sport.leads && seg('Sur quelle durée', C.sport.leads, reg, (v) => pick('ahead', v)()), h('div', { class: 'winner' }, winner('away'), winner('home')), tiredText(g, results) && h('p', { class: 'note' }, tiredText(g, results)),
-    three && [h('h3', { class: 'sub' }, 'Victoire, nul ou défaite (1 N 2)'), thirdSeg(third), sixtyRow(g, three, (leg) => ({ disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), onclick: () => PARIS.toggle(leg) }), null, third), h('p', { class: 'note' }, third ? C.thirdNote : C.sixtyNote)],
+    three && [h('h3', { class: 'sub' }, 'Victoire, nul ou défaite (1 N 2)'), thirdSeg(third), sixtyRow(g, three, (leg) => ({ disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), onclick: () => PARIS.toggle(leg) }), null, third), explain(third ? C.thirdNote : C.sixtyNote)],
     seg('Handicap pour', [['away', g.away.name], ['home', g.home.name]], who, (v) => pick('side', v)()),
     h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque handicap', 'data-rail': `w-${who}` }, C.edges(e, g, who, reg).map(rung)),
-    reg ? h('p', { class: 'note' }, `${C.leadNote[reg]}. Égalité à ce moment-là : ${percent(1 - lead(e, g, 'home', 1, reg) - lead(e, g, 'away', 1, reg))} de chance, et le pari est compté perdu ici. Si ton bookmaker rembourse dans ce cas, sa cote sera un peu plus basse. Testé sur 458 matchs : 75 % annoncé, 75 % en vrai.`)
-      : h('p', { class: 'note' }, `Handicap −${C.edge},5 : l'équipe doit gagner de ${C.edge + 1} ou plus. +${C.edge},5 : elle peut perdre de ${C.edge}, pas plus. ${g.win ? C.issueNote : 'Pas encore de cote des bookmakers : estimé avec les résultats des deux équipes.'}`));
+    reg ? explain(`${C.leadNote[reg]}. Égalité : ${percent(1 - lead(e, g, 'home', 1, reg) - lead(e, g, 'away', 1, reg))} de chance, comptée perdue ici. Si ton bookmaker rembourse dans ce cas, sa cote sera un peu plus basse. Testé sur 458 matchs : 75 % annoncé, 75 % en vrai.`)
+      : explain(`Handicap −${C.edge},5 : l'équipe doit gagner de ${C.edge + 1} ou plus. +${C.edge},5 : elle peut perdre de ${C.edge}, pas plus. ${g.win ? C.issueNote : 'Pas encore de cote des bookmakers : estimé avec les résultats des deux équipes.'}`));
 }
 
 // Qui joue ? Chaque joueur se coche ou se décoche, et toutes les chances se recalculent.
@@ -516,6 +515,7 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
   const flip = (p, gone) => { if (gone === GONE.includes(p.out)) flips.delete(p.id); else flips.set(p.id, gone); redraw(); };
   const known = list.filter((p) => p.out || flips.has(p.id)).sort((a, b) => rank(b) - rank(a));
   const others = list.filter((p) => !known.includes(p)).sort((a, b) => a.side - b.side || rank(b) - rank(a));
+  const seen = known.length > 6 && !choice.who ? known.filter((p, i) => i < 5 || flips.has(p.id)) : known; // les plus importants d'abord ; un joueur touché reste toujours visible
   const row = (p) => {
     const gone = absent(p);
     return h('div', { class: 'who' }, avatar(p), h('span', { class: 'txt' }, h('b', null, p.name), h('small', null, bits([p.team, ...sub(p).split(/\s·\s/), !(gone && p.out === 'Absent') && p.out]))),
@@ -523,11 +523,12 @@ function whoCard(m, list, { rank, sub, up = () => null, effect = null, note }) {
       gone && up(p));
   };
   return h('section', { class: 'card stack' }, h('h2', null, 'Qui joue ?'),
-    known.length > 0 ? h('div', { class: 'whos' }, known.map(row)) : h('p', { class: 'note' }, 'Aucun absent annoncé parmi les joueurs importants.'),
+    known.length > 0 ? h('div', { class: 'whos' }, seen.map(row)) : h('p', { class: 'note' }, 'Aucun absent annoncé parmi les joueurs importants.'),
+    known.length > seen.length && h('button', { type: 'button', class: 'soft', 'data-k': 'who-all', onclick: pick('who', true) }, `Voir les ${known.length} joueurs`),
     effect,
     others.length > 0 && h('select', { class: 'soft', 'data-k': 'who-more', 'aria-label': 'Et si un autre joueur était absent ?', onchange: (e) => { const p = others.find((x) => x.id === e.target.value); if (p) flip(p, true); } },
       h('option', { value: '', selected: true }, 'Et si un autre était absent ?'), others.map((p) => h('option', { value: p.id }, `${p.name} (${p.team})`))),
-    h('p', { class: 'note' }, note));
+    explain(note));
 }
 
 const riskSeg = () => (C.rare[choice.kind] || choice.kind === 'serie' ? null : seg('Risque', [[0.8, 'Prudent 80 %'], [0.65, 'Moyen 65 %'], [0.5, 'Osé 50 %']], choice.level, (v) => pick('level', v)()));
@@ -540,7 +541,7 @@ function oversCard(g, m, open) {
     lines.length ? h('div', { class: 'picks' }, shown.map((l) => pickLine(l, open, [l.level === 'serie' ? `${l.run} matchs de suite` : `${l.hits}/${l.played} cette saison`])))
       : h('p', { class: 'empty' }, m.players.some(C.regular) ? 'Rien d\'assez probable avec ces réglages.' : 'Il faut au moins 8 matchs joués cette saison pour estimer.'),
     lines.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'x-more', onclick: pick('shown', 99) }, `Voir les ${lines.length} joueurs`),
-    h('p', { class: 'note' }, ['La cote affichée est la cote juste : si un bookmaker propose moins, il paie moins que le risque.', C.oddsNote].filter(Boolean).join(' ')));
+    explain(['La cote affichée est la cote juste : plus bas, le pari paie moins que le risque ; plus haut, reste prudent.', C.oddsNote].filter(Boolean).join(' ')));
 }
 
 // La ligne des bookmakers de chaque joueur, et combien de fois il l'a passée : 10 derniers matchs, puis la saison.
@@ -558,13 +559,13 @@ function linesCard(g, m, open) {
     h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat', 'data-rail': 'l-kinds' }, known.map((x) => h('button', { type: 'button', class: 'chip', 'data-k': `l-${x}`, 'aria-pressed': String(x === k), onclick: pick('line', x) }, C.stats[x].chip))),
     h('div', { class: 'picks' }, shown.map((x) => pickLine(x.leg, open, x.sub))),
     list.length > shown.length && h('button', { type: 'button', class: 'soft', 'data-k': 'l-more', onclick: pick('lines', true) }, `Voir les ${list.length} joueurs`),
-    h('p', { class: 'note' }, 'La ligne de chaque joueur chez les bookmakers, sur ses 10 derniers matchs, le plus récent à droite. Une bonne série ne suffit pas : sur 33 600 lignes de cette saison, ceux qui venaient de la passer au moins 8 fois sur 10 l\'ont repassée 55 fois sur 100, et la cote en tenait déjà compte.'));
+    explain('Une bonne série ne suffit pas : après 8 réussites sur 10, la ligne repasse 55 fois sur 100. Et la cote en tient déjà compte (vérifié sur 33 600 lignes de cette saison). Les pastilles montrent les 10 derniers matchs, le plus récent à droite.'));
 }
 
 // Dans la fiche du match : ses joueurs attendus loin de leur moyenne.
 function movesCard(g, m, open) {
   const list = movesOf(g, m), all = [...moves(list, true), ...moves(list, false)];
-  return all.length > 0 && h('section', { class: 'card stack' }, h('h2', null, 'Au-dessus ou en dessous d\'habitude'), h('div', { class: 'picks' }, all.map((l) => moveLine(l, open))), h('p', { class: 'note' }, C.moveNote));
+  return all.length > 0 && h('section', { class: 'card stack' }, h('h2', null, 'Au-dessus ou en dessous d\'habitude'), h('div', { class: 'picks' }, all.map((l) => moveLine(l, open))), explain(C.moveNote));
 }
 
 /* Duel de joueurs : lequel en fera le plus ? Les chances de chaque valeur de l'un, croisées avec celles de l'autre, sans rien régler.
@@ -598,7 +599,7 @@ function contestCard(g, m) {
     h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat du duel', 'data-rail': 'vs' }, Object.keys(C.contest).map((x) => h('button', { type: 'button', class: 'chip', 'data-k': `vs-${x}`, 'aria-pressed': String(x === k), onclick: pick('vs', x) }, C.stats[x].chip))),
     h('div', { class: 'two' }, menu(a, 'vs-one', (id) => set(id, id === b.id ? a.id : b.id)), menu(b, 'vs-two', (id) => set(id === a.id ? b.id : a.id, id))),
     h('div', { class: 'winner' }, side(a, b, odds.win), side(b, a, odds.lose)),
-    h('p', { class: 'note' }, `Qui en fera le plus ? Égalité : ${percent(odds.tie)}, comptée ici comme perdue. Si ton bookmaker la rembourse, les cotes justes sont ${cote(odds.win / (1 - odds.tie))} et ${cote(odds.lose / (1 - odds.tie))}.`));
+    explain(`Égalité : ${percent(odds.tie)}, comptée ici comme perdue. Si ton bookmaker la rembourse, les cotes justes sont ${cote(odds.win / (1 - odds.tie))} et ${cote(odds.lose / (1 - odds.tie))}.`));
 }
 
 // Ce que l'équipe d'en face laisse faire plus, ou moins, que les autres.
@@ -634,7 +635,7 @@ function analysis(g, open) {
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
     issueCard(g, m, results), totalCard(g, m, results), mixCard(g, box, results, open), ...C.lineup(g, m), oversCard(g, m, open), linesCard(g, m, open), movesCard(g, m, open), contestCard(g, m), profilesCard(g, m, open), duelCard(g, m, results),
-    h('p', { class: 'note' }, C.method),
+    explain(C.method),
   ].filter(Boolean);
 }
 
@@ -694,7 +695,7 @@ function nowCard(g, r) {
     all && seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], choice.dir, (v) => pick('dir', v)()),
     shown.length ? h('div', { class: 'scrollx ladder', 'data-rail': `now-${who}` }, shown.map(rung)) : h('p', { class: 'empty' }, 'Plus rien à jouer sur ce pari.'),
     C.sixty && !r.sixty && r.at < 3600 && [h('h3', { class: 'sub' }, early ? 'Victoire, nul ou défaite (1 N 2)' : 'Au bout des 60 minutes (1 N 2)'), early && thirdSeg(third), sixtyRow(g, C.sixty(e, third), (leg) => ({ onclick: () => PARIS.openLive(leg) }), (leg) => C.sport.chanceNow(leg, r), third)],
-    h('p', { class: 'note' }, `${all ? '' : `Handicap de l'équipe ${reg ? C.sport.spanSay[reg] : 'à la fin du match'}. `}La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. Touche un palier pour enregistrer un pari pris en direct. ${T.parts[reg] ? C.partNote : C.liveNote}`));
+    explain(`${all ? 'Touche' : `Handicap ${reg ? C.sport.spanSay[reg] : 'à la fin du match'} : touche`} un palier pour enregistrer un pari pris en direct. La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. ${T.parts[reg] ? C.partNote : C.liveNote}`));
 }
 
 // Direct ou résultat : mes paris sur ce match, meilleurs joueurs, score par période, comparaison des équipes.
@@ -758,7 +759,7 @@ function people(team, open) {
 function openGame(from, back = null, keep = false) {
   const fresh = () => { day(); return findGame(from.id) || from; };
   shownTab = back?.tab || (began(fresh()) ? 'match' : 'analyse');
-  if (!back) Object.assign(choice, { total: 'both', kind: 'all', shown: 0, lines: false, side: '', now: 'both', mix: 0, vsA: '', vsB: '' });
+  if (!back) Object.assign(choice, { total: 'both', kind: 'all', shown: 0, lines: false, who: false, side: '', now: 'both', mix: 0, vsA: '', vsB: '' });
   const open = opener((top) => openGame(from, { tab: shownTab, top }));
   openSheet(matchName(from), () => {
     const g = fresh(), box = began(g) ? watch(g.id) : {}, r = box.value?.state === 'pre' ? null : box.value; // le score arrive parfois avant les stats
@@ -848,7 +849,7 @@ function openMoves(top = 0) {
   const open = opener((at) => openMoves(at));
   openSheet('Attendus ce soir', () => {
     const { list } = dayPicks(), up = moves(list, true), down = moves(list, false);
-    return [moveCard('En hausse', up, open, true), moveCard('En baisse', down, open, true), !up.length && !down.length && h('p', { class: 'empty' }, 'Personne loin de sa moyenne pour l\'instant.'), h('p', { class: 'note' }, C.moveNote)].filter(Boolean);
+    return [moveCard('En hausse', up, open, true), moveCard('En baisse', down, open, true), !up.length && !down.length && h('p', { class: 'empty' }, 'Personne loin de sa moyenne pour l\'instant.'), explain(C.moveNote)].filter(Boolean);
   }, { tall: true });
   $('sheet-body').scrollTop = top;
 }
@@ -885,7 +886,7 @@ function mixCard(g, box, results, open) {
       h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance que tout passe'), h('dd', { class: 'num' }, percent(idea.p))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, cote(idea.p)))),
       h('button', { type: 'button', class: 'primary', 'data-k': 'mix-fill', onclick: () => PARIS.fill(idea.set) }, 'Mettre dans mon ticket'),
       found.length > 1 && h('button', { type: 'button', class: 'link', 'data-k': 'mix-next', onclick: () => { choice.mix = (choice.mix || 0) + 1; redraw(); } }, 'Une autre idée'),
-      h('p', { class: 'note' }, `La chance peut être plus basse que la réussite de la saison : elle suit surtout la forme récente, l'adversaire et les absents, et c'est elle la plus juste. Elle compte aussi le lien entre les paris. ${C.mixNote}`)]));
+      explain(`La chance compte aussi le lien entre les paris. Elle peut être plus basse que la réussite de la saison : elle suit surtout la forme récente, l'adversaire et les absents, et c'est elle la plus juste. ${C.mixNote}`)]));
 }
 function comboOf(list, odds, turn = 0) {
   const n = COMBOS[odds], want = odds ** (-1 / n), out = [];
@@ -923,7 +924,7 @@ function openDay(top = null, kind = 'all') {
         lines.length ? h('div', { class: 'card' }, h('div', { class: 'picks flush' }, shown.map((l) => pickLine(l, open, pickSub(l))))) : h('p', { class: 'empty' }, 'Rien d\'assez probable avec ces réglages.'),
         lines.length > shown.length && h('button', { type: 'button', class: 'more', 'data-k': 'day-more', onclick: pick('shown', 999) }, `Afficher les ${lines.length} paris`),
         d.failed > 0 && h('p', { class: 'note' }, `${d.failed} match${d.failed > 1 ? 's n\'ont' : ' n\'a'} pas pu être analysé${d.failed > 1 ? 's' : ''}.`)]),
-      h('p', { class: 'note' }, C.rare[choice.kind] ? C.rare[choice.kind] : choice.kind === 'serie' ? `Au moins 6 matchs de suite, ce qui est rare pour ces joueurs. ${C.serieNote}` : C.claim)].filter(Boolean);
+      explain(C.rare[choice.kind] ? C.rare[choice.kind] : choice.kind === 'serie' ? `Au moins 6 matchs de suite, ce qui est rare pour ces joueurs. ${C.serieNote}` : C.claim)].filter(Boolean);
   }, { tall: true });
   if (top != null) $('sheet-body').scrollTop = top;
 }

@@ -65,8 +65,7 @@ const BILAN = (() => {
           h('p', { class: 'note' }, `${all.hits} paris passés sur ${all.n} : les ${ROOM} meilleurs de chaque jour depuis le ${date(list.at(-1)[0], { day: 'numeric', month: 'long' })}.`)),
         ...list.slice(0, shown).map(([code, l]) => h('section', { 'data-k': code }, h('div', { class: 'line head-line' }, h('h3', null, date(code, { weekday: 'long', day: 'numeric', month: 'long' })), h('b', { class: 'num' }, `${sum(l).hits}/${l.length}`)), h('div', { class: 'card b-detail' }, l.map(row)))),
         list.length > shown && h('button', { type: 'button', class: 'more', 'data-k': 'bilan-more', onclick: () => { shown += 14; redraw(); } }, 'Jours précédents'),
-        h('p', { class: 'note' }, 'Les jours où tu ouvres l\'appli avant les matchs, les paris sont notés sur ton appareil. Les plus anciens ont été rejoués après coup avec le même calcul, en connaissant les absents.'),
-        h('p', { class: 'note' }, 'Passer souvent ne suffit pas pour gagner de l\'argent : il faut une cote plus haute que la cote juste.')].filter(Boolean);
+        explain('Passer souvent ne suffit pas pour gagner de l\'argent : il faut une cote plus haute que la cote juste. Les jours où tu ouvres l\'appli avant les matchs, les paris sont notés sur ton appareil. Les plus anciens ont été rejoués après coup avec le même calcul, en connaissant les absents.')].filter(Boolean);
     }, { tall: true, kind: 'bilan' });
   }
   return { keep, card };

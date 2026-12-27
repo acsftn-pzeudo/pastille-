@@ -402,7 +402,7 @@ const PARIS = (() => {
     const { going, p } = status(b) === 'open' ? chanceOfBet(b) : {};
     if (!going || !p || p === 1) return null;
     return h('div', { class: 'card stack' }, h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance en direct'), h('dd', { class: 'num' }, percent(p))), h('div', null, h('dt', null, 'Valeur du pari'), h('dd', { class: 'num' }, euro(b.stake * b.odds * p)))),
-      h('p', { class: 'note' }, `Si ton bookmaker propose un cash out, compare avec cette valeur (gain possible x chance). La chance tient compte du score, du temps restant et des stats déjà faites${b.p != null ? `, elle était de ${percent(b.p)} ${b.live ? 'quand tu l\'as pris' : 'avant le match'}` : ''}.`));
+      explain(`Si ton bookmaker propose un cash out, compare avec cette valeur (gain possible x chance). La chance tient compte du score, du temps restant et des stats déjà faites${b.p != null ? `, elle était de ${percent(b.p)} ${b.live ? 'quand tu l\'as pris' : 'avant le match'}` : ''}.`));
   }
   function openBet(id) {
     const typedHere = {};
