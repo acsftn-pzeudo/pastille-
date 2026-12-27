@@ -719,8 +719,9 @@ function nextView() {
   const met = S.recent.filter((g) => g.opp === nx.opp && has(g));
   const here = lastN() > 0 || S.games.some((g) => g.opp === nx.opp);
   const on = S.filters.opp === nx.opp;
+  const level = sport().foe?.(nx.opp), what = level && sport().filters.find((f) => f.key === 'def').label.split(' ')[0].toLowerCase(); // défense, ou attaque pour un gardien
   return h(here ? 'button' : 'div', { type: here ? 'button' : null, class: 'next', 'data-k': 'next', 'aria-pressed': here ? String(on) : null, onclick: () => { if (here) { S.filters = { ...S.filters, opp: on ? 'all' : nx.opp }; render(); } } },
-    nx.badge || sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair num' : null }, nx.onair ? nx.score || 'En direct' : `${dayWord(date)} ${hour(date)}`)),
+    nx.badge || sport().badge({ opp: nx.opp }, true), h('span', { class: 'txt' }, h('b', null, `${nx.home ? 'vs' : '@'} ${nx.short}`), h('small', { class: nx.onair ? 'onair num' : null }, nx.onair ? nx.score || 'En direct' : bits([`${dayWord(date)} ${hour(date)}`, level === 'top' ? `grosse ${what}` : level === 'low' && `${what} faible`]))),
     met.length > 0 && h('span', { class: 'n-met' }, h('b', { class: 'num' }, `${met.filter(passes).length}/${met.length}`), h('small', null, nx.them || 'contre eux')));
 }
 

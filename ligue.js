@@ -927,9 +927,15 @@ function home() {
 }
 
 async function loadNext(id, team) {
-  const data = await getJSON(`${ATHLETES}/${id}/overview`);
+  const data = await getJSON(`${ATHLETES}/${id}/overview`).catch(() => ({}));
   const ev = data.nextGame?.league?.events?.[0];
-  if (!ev || ev.status === 'post' || !ev.competitors) return null;
+  if (!ev || ev.status === 'post' || !ev.competitors) { // le lendemain d'un match, ESPN donne encore celui de la veille : le calendrier de l'équipe prend le relais
+    const [plan, teams] = await Promise.all([schedule(team), book()]);
+    const g = (plan.events || []).map((e) => gameFrom(e, teams)).filter((x) => x?.state === 'pre' && x.date > Date.now() - 36e5).sort((a, b) => a.date - b.date)[0];
+    if (!g) return null;
+    const home = g.home.id === team, them = home ? g.away : g.home;
+    return { date: g.date, home, opp: them.abbr, oppName: teams.find((x) => x.id === them.id)?.full || them.name, short: them.name, onair: false };
+  }
   const them = ev.competitors.find((c) => c.id !== team), us = ev.competitors.find((c) => c.id === team);
   if (!them || !us) return null;
   return { date: new Date(ev.date), home: us.homeAway === 'home', opp: them.abbreviation, oppName: them.displayName, short: them.name, onair: ev.status === 'in' };
