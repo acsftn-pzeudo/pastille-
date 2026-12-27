@@ -119,7 +119,7 @@ const PARIS = (() => {
     return all;
   }
 
-  const legText = (l) => (l.t === 'd' ? `Duel, ${SPORTS[l.s].stats[l.k].chip.toLowerCase()}` : l.t === 'r' ? l.who === 'draw' ? 'Au bout de 60 minutes' : 'Victoire en 60 minutes' : l.t === 'w' ? l.n === 1 ? 'Victoire' : `Handicap ${edge(l.n)}` : l.t === 'p' ? betName({ stat: l.k, n: l.n, dir: l.dir }, l.s) : l.t === 'g' ? `${l.n} ${SPORTS[l.s].goal[l.n > 1 ? 1 : 0]} ou ${l.dir === 'over' ? '+' : 'moins'}${l.reg ? ` ${SPORTS[l.s].spanSay[l.reg]}` : ''}` : '');
+  const legText = (l) => (l.t === 'd' ? `Duel, ${SPORTS[l.s].stats[l.k].chip.toLowerCase()}` : l.t === 'r' ? l.reg ? `${l.who === 'draw' ? 'Égalité' : 'Victoire'} ${SPORTS[l.s].spanSay[l.reg]}` : l.who === 'draw' ? 'Au bout de 60 minutes' : 'Victoire en 60 minutes' : l.t === 'w' ? `${l.n === 1 ? 'Victoire' : `Handicap ${edge(l.n)}`}${l.reg ? ` ${SPORTS[l.s].spanSay[l.reg]}` : ''}` : l.t === 'p' ? betName({ stat: l.k, n: l.n, dir: l.dir }, l.s) : l.t === 'g' ? `${l.n} ${SPORTS[l.s].goal[l.n > 1 ? 1 : 0]} ou ${l.dir === 'over' ? '+' : 'moins'}${l.reg ? ` ${SPORTS[l.s].spanSay[l.reg]}` : ''}` : '');
   const face = (l) => (l.t === 'd' || (l.t === 'p' && !SPORTS[l.s]?.shared?.(l.k)) ? avatar({ name: l.name, color: l.color, photo: SPORTS[l.s]?.face?.(l.id) }) : h('span', { class: 'glyph', 'aria-hidden': 'true' }, icon(l.t === 'm' ? 'ticket' : l.s)));
 
   const addButton = (leg, label = `${leg.name}, ${legText(leg)}`) => {
@@ -242,12 +242,12 @@ const PARIS = (() => {
       return { v, ok: !done ? undefined : v ? v > 0 : null, done, live, note: done && !v ? 'Égalité' : r.note };
     }
     if (l.t === 'r') { // décidé dès la fin du troisième tiers
-      const over = Boolean(r.sixty), gap = r.sixty === 'draw' ? 0 : r.home - r.away, v = l.who === 'draw' ? Math.abs(gap) : l.who === 'home' ? gap : -gap;
-      return { v, ok: over ? r.sixty === l.who : undefined, done: over, live: !over && live, note: r.note, p: over ? null : SPORTS[l.s].chanceNow(l, r) };
+      const s = l.reg ? SPORTS[l.s].spanOf(r, l.reg) : r, over = l.reg ? s.done : Boolean(r.sixty), gap = !l.reg && r.sixty === 'draw' ? 0 : s.home - s.away, v = l.who === 'draw' ? Math.abs(gap) : l.who === 'home' ? gap : -gap;
+      return { v, ok: over ? (gap > 0 ? 'home' : gap < 0 ? 'away' : 'draw') === l.who : undefined, done: over, live: !over && live, note: r.note, p: over ? null : SPORTS[l.s].chanceNow(l, r) };
     }
-    if (l.t === 'w') { // rien n'est sûr avant la fin : une avance se perd
-      const v = l.who === 'home' ? r.home - r.away : r.away - r.home, ok = done ? v >= l.n : undefined;
-      return { v, ok, done, live, note: r.note, p: live ? SPORTS[l.s].chanceNow(l, r) : null };
+    if (l.t === 'w') { // rien n'est sûr avant la fin (du match, ou du morceau choisi) : une avance se perd
+      const s = l.reg ? SPORTS[l.s].spanOf(r, l.reg) : r, end = l.reg ? s.done : done, v = l.who === 'home' ? s.home - s.away : s.away - s.home;
+      return { v, ok: end ? v >= l.n : undefined, done: end, live: live && !end, note: r.note, p: live && !end ? SPORTS[l.s].chanceNow(l, r) : null };
     }
     const part = l.reg ? SPORTS[l.s].spanOf(r, l.reg) : null, cut = part?.done, [H, A] = part ? [part.home, part.away] : [r.home, r.away]; // un morceau du match : 60 minutes, mi-temps, quart-temps, tiers-temps
     const v = l.t === 'g' ? { both: H + A, home: H, away: A }[l.who] : line ? SPORTS[l.s].stats[l.k].get(line) : null;
@@ -549,8 +549,8 @@ const PARIS = (() => {
     const common = { t: l.t, s: from, name: l.name.slice(0, 120), color: /^[0-9a-f]{3,6}$/i.test(l.color) ? l.color : '8e8e93', gid: l.gid, date: l.date, match: String(l.match || '').slice(0, 80), n: l.n, dir: l.dir, p: Number.isFinite(l.p) ? l.p : null, res };
     if (l.t === 'p') return /^((atp|wta):[a-z0-9-]+|\d+)$/.test(l.id) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }), ...(Array.isArray(l.parts) && l.parts.length === 3 && l.parts.every((x) => x >= 0 && x <= 1) && { parts: l.parts }) } : null;
     if (l.t === 'd') return [l.id, l.id2].every((x) => /^\d+$/.test(x)) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, id2: l.id2, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }) } : null;
-    if (l.t === 'w') return ['home', 'away'].includes(l.who) && Number.isInteger(l.n) ? { ...common, who: l.who } : null;
-    if (l.t === 'r') return from === 'nhl' && ['home', 'draw', 'away'].includes(l.who) ? { ...common, who: l.who } : null;
+    if (l.t === 'w') return ['home', 'away'].includes(l.who) && Number.isInteger(l.n) ? { ...common, who: l.who, ...([1, 2].includes(l.reg) && SPORTS[from].leads && { reg: l.reg }) } : null;
+    if (l.t === 'r') return from === 'nhl' && ['home', 'draw', 'away'].includes(l.who) ? { ...common, who: l.who, ...(l.reg === 2 && { reg: 2 }) } : null;
     return l.t === 'g' && ['both', 'home', 'away'].includes(l.who) ? { ...common, who: l.who, ...([1, 2].includes(l.reg) && SPORTS[from]?.spanSay && { reg: l.reg }) } : null;
   }
   function cleanBet(b) {

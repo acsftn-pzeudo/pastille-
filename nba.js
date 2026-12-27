@@ -175,9 +175,13 @@ const above = (center, sd, n) => { // P(points >= n), loi normale
 const GAP = 13, OVERTIME = 300 / 2880;
 const atLeast = (center, sd, n) => above(center, sd, n === 1 || n === 0 ? 0.5 : n);
 const middle = (e, g) => (g.win ? solve(`avance|${g.win}`, -45, 45, (x) => atLeast(x, GAP, 1) < g.win) : g.line ? -g.spread : e.home - e.away);
-const margin = (e, g, n) => atLeast(middle(e, g), GAP, n);
+/* Écart à la mi-temps (1) ou à la fin du premier quart-temps (2) : une part de l'écart attendu, et son écart type. L'égalité existe, 4 et 5 fois sur 100.
+   Vérifié sur 458 matchs, 8 244 paris par morceau : 75 % annoncé, 75 % puis 74 % réel ; 84 pour 84 ; 85 pour 87. */
+const LEADS = { 1: { share: 0.56, sd: 11.1 }, 2: { share: 0.26, sd: 8.8 } };
+const margin = (e, g, n, reg) => (reg ? above(LEADS[reg].share * middle(e, g), LEADS[reg].sd, n) : atLeast(middle(e, g), GAP, n));
 // Les handicaps proposés : celui des bookmakers, et d'autres autour. 0 et 1 reviennent à la victoire.
-function edges(e, g, who) {
+function edges(e, g, who, reg) {
+  if (reg) { const mid = Math.round((who === 'home' ? 1 : -1) * LEADS[reg].share * middle(e, g)); return [-9, -7, -5, -3, -2, -1, 0, 1, 2, 3, 5, 7, 9].map((d) => mid + d).filter((n) => n !== 1); }
   const way = who === 'home' ? 1 : -1, book = g.line ? Math.floor(-way * g.spread) + 1 : Math.round(way * middle(e, g));
   return [-12, -9, -6, -4, -2, 0, 2, 4, 6, 9, 12].map((d) => book + d).filter((n) => n !== 0 && n !== 1);
 }
@@ -192,6 +196,12 @@ function spanOf(r, reg) {
 }
 // Un quart-temps démarre doucement et s'accélère (fautes, lancers francs) : points en plus selon les minutes qui lui restent. Mesuré sur 229 matchs.
 const pace = (m) => (m > 10 ? 1.4 * (12 - m) / 2 : m > 1 ? 0.6 + 0.8 * Math.min(1, (m - 1) / 7) : 0.6 * m);
+function gapNow(leg, r) { // vainqueur ou handicap sur un morceau du match
+  const s = spanOf(r, leg.reg), now = leg.who === 'home' ? s.home - s.away : s.away - s.home, { sd } = LEADS[leg.reg];
+  if (s.done) return Number(now >= leg.n);
+  const left = Math.max(0, 1 - r.at / PARTS[leg.reg].end), center = solve(`g${leg.reg}|${leg.n}|${leg.p}`, leg.n - 60, leg.n + 60, (x) => above(x, sd, leg.n) < leg.p);
+  return above(now + left * center, sd * Math.sqrt(left) + 0.3, leg.n);
+}
 function partNow(leg, r) {
   const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p, s = spanOf(r, leg.reg), seen = leg.who === 'both' ? s.home + s.away : s[leg.who];
   if (seen >= need || s.done) return Number(over === seen >= need);
@@ -278,7 +288,7 @@ const TIE = [[0.2, 0.17, 0.19, 0.12, 0.05, 0.05, 0.03], [0.6, 0.09, 0.28, 0.1, 0
 const tied = (seconds, gap) => { const near = part((60 - seconds) / 40), at = (i) => TIE[i][gap] || 0; return part((300 - seconds) / 120) * ((1 - near) * at(0) + near * at(1)); };
 function chanceNow(leg, r) {
   if (leg.p == null || r?.state !== 'in') return null;
-  if (leg.reg) return partNow(leg, r);
+  if (leg.reg) return leg.t === 'w' ? gapNow(leg, r) : partNow(leg, r);
   const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
   const f = Math.min(1, r.at / 2880), left = r.at < 2880 ? 1 - f : ((300 - ((r.at - 2880) % 300)) % 300) / 2880 || (r.home === r.away ? OVERTIME : 0);
   // Une fin de match serrée peut partir en prolongation : 5 minutes de points en plus.
@@ -362,6 +372,7 @@ return {
   partNote: 'Testé sur 229 matchs rejoués : 75 % annoncé, 73 % en vrai.',
   liveNote: 'Testé sur 248 fins de match rejouées : 75 % annoncé, 74 % en vrai.',
   mixNote: 'Sur 293 matchs rejoués, les combinés annoncés à 35 % sont passés 36 fois sur 100.',
+  leadNote: { 1: 'Mener à la mi-temps', 2: 'Mener à la fin du premier quart-temps' }, leadTie: { 1: 0.66, 2: 0.4 },
   issueNote: 'D\'après la cote des bookmakers. Sur les 458 matchs de la saison, les favoris annoncés à 70 % ont gagné 68 % du temps.',
   win: (g, r, state) => (state === 'pre' ? g.win && { home: g.win, text: 'Chance de gagner, selon les cotes' } : state === 'in' && r && g.win ? { home: chanceNow({ t: 'w', who: 'home', n: 1, dir: 'over', p: g.win }, r), text: 'Chance de gagner, estimée' } : r?.win != null && state === 'in' ? { home: r.win, text: 'Chance de gagner, selon ESPN' } : null),
   preview(g) {
@@ -388,7 +399,7 @@ return {
     starsTitle: 'Meilleurs marqueurs',
     goal: ['point', 'points'], // ce qu'on compte au tableau d'affichage
     bench: 1440, // toujours sur le banc après la mi-temps : il ne jouera sans doute pas
-    chanceNow, spanOf, spanSay: { 1: 'en 1re mi-temps', 2: 'au 1er quart-temps' },
+    chanceNow, spanOf, leads: [[0, 'Tout le match'], [1, '1re mi-temps'], [2, '1er quart']], spanSay: { 1: 'en 1re mi-temps', 2: 'au 1er quart-temps' },
     headline: [['pts', 'Points'], ['reb', 'Rebonds'], ['ast', 'Passes'], ['min', 'Minutes']].map(([k, t]) => [t, (list) => average(list, STATS[k].get)]),
     columns: E.columns([
       ['Min', (g) => g.min], ['Pts', (g) => g.pts], ['Reb', (g) => g.reb], ['Pas', (g) => g.ast], ['3 pts', (g) => `${g.tpm}/${g.tpa}`],
