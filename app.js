@@ -242,7 +242,7 @@ async function openPlayer(id, bet, period, hint) {
     const data = await sport().open(id);
     if (token !== S.token) return;
     const { player } = data;
-    Object.assign(S, { player, data, seasons: data.seasons, recent: data.recent });
+    Object.assign(S, { player, data, seasons: data.seasons, recent: data.recent, at: Date.now() });
     if (!Object.hasOwn(stats(), S.bet.stat)) S.bet = { ...sport().firstBet, auto: true };
     fit();
     if (player.photo?.then) {
@@ -306,20 +306,22 @@ function refresh() {
 }
 
 // De nouveaux résultats sont arrivés en arrière-plan : l'écran se complète, sans rien perdre des réglages.
-async function renew() {
-  forms.clear();
+async function renew(soft = false) { // soft : simple relecture, il n'y a peut-être rien de neuf
+  tried.clear();
   const p = S.player;
   if (!p?.name) { if (!p) redraw(); return; }
   const usual = () => String(sport().defaultSeason(S.seasons, S.data)), same = S.period === usual();
   try {
     const data = await sport().open(p.id);
     if (S.player !== p) return;
+    const still = soft && data.recent.length === S.recent.length && Number(data.recent.at(-1)?.date) === Number(S.recent.at(-1)?.date);
+    if (soft) delete data.player.photo; // déjà affichée
     Object.assign(p, data.player);
-    Object.assign(S, { data, seasons: data.seasons, recent: data.recent });
+    Object.assign(S, { data, seasons: data.seasons, recent: data.recent, at: Date.now() });
     if (same) S.period = usual();
     const { period } = S;
     if (/^\d+$/.test(period)) { const games = await sport().games(p.id, Number(period)); if (S.player !== p || S.period !== period) return; S.games = games; }
-    S.career = null;
+    if (!still) S.career = null;
     if (S.tab === 'career') loadCareer();
     render();
   } catch { /* l'écran d'avant reste bon */ }
@@ -359,7 +361,7 @@ function toggleTeam(t) {
 }
 const followKey = (f) => `${f.s}|${f.id}`;
 const currentFollow = () => ({ s: S.sport, id: S.player.id, name: S.player.name, color: S.player.color, photo: photoOf(S.player), ...S.bet });
-const forms = new Map(); // derniers matchs des joueurs suivis
+const forms = new Map(), tried = new Map(); // derniers matchs des joueurs suivis, et l'heure du dernier essai
 
 function toggleFollow() {
   const f = currentFollow(), before = follows();
@@ -374,12 +376,15 @@ let loadingForms = false;
 async function loadForms() {
   if (loadingForms) return;
   loadingForms = true;
-  const next = () => (S.player || S.root !== 'suivis' ? null : follows().find((f) => !forms.has(followKey(f))));
+  // Relu après 20 minutes : l'appli peut rester ouverte toute la nuit, et les matchs de la nuit doivent être là le matin.
+  const due = (f) => { const x = forms.get(followKey(f)); return x === undefined || (x !== null && Date.now() - (tried.get(followKey(f)) || 0) > (x === 'erreur' ? 3e4 : 12e5)); };
+  const next = () => (S.player || S.root !== 'suivis' ? null : follows().find(due));
   const worker = async () => {
     for (let f = next(); f; f = next()) {
-      const key = followKey(f);
-      forms.set(key, null);
-      try { const { recent, player } = await SPORTS[f.s].open(f.id); forms.set(key, { recent, player }); } catch { forms.set(key, 'erreur'); }
+      const key = followKey(f), old = forms.get(key);
+      tried.set(key, Date.now());
+      if (!old) forms.set(key, null);
+      try { const { recent, player } = await SPORTS[f.s].open(f.id); forms.set(key, { recent, player }); } catch { if (!old) forms.set(key, 'erreur'); }
       if (S.root === 'suivis' && !S.player) render();
     }
   };
@@ -1424,6 +1429,7 @@ const tick = () => {
   const here = SPORTS[S.root] ? [SPORTS[S.player ? S.sport : S.root]] : Object.values(SPORTS); // Suivis et Paris : tous les sports
   here.forEach((x) => x.tick?.());
   redraw();
+  if (S.player?.name && !S.busy && Date.now() - S.at > 12e5) { S.at = Date.now(); renew(true); } // fiche restée ouverte : le match de la nuit s'ajoute
 };
 setInterval(tick, 26e3);
 document.addEventListener('visibilitychange', tick); // au retour dans l'appli
