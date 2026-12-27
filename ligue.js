@@ -809,7 +809,7 @@ function mixCard(g, box, results, open) {
       h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance que tout passe'), h('dd', { class: 'num' }, percent(idea.p))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, cote(idea.p)))),
       h('button', { type: 'button', class: 'primary', 'data-k': 'mix-fill', onclick: () => PARIS.fill(idea.set) }, 'Mettre dans mon ticket'),
       found.length > 1 && h('button', { type: 'button', class: 'link', 'data-k': 'mix-next', onclick: () => { choice.mix = (choice.mix || 0) + 1; redraw(); } }, 'Une autre idée'),
-      h('p', { class: 'note' }, `La chance tient compte du lien entre les paris. ${C.mixNote}`)]));
+      h('p', { class: 'note' }, `La chance peut être plus basse que la réussite de la saison : elle suit surtout la forme récente, l'adversaire et les absents, et c'est elle la plus juste. Elle compte aussi le lien entre les paris. ${C.mixNote}`)]));
 }
 function comboOf(list, odds, turn = 0) {
   const n = COMBOS[odds], want = odds ** (-1 / n), out = [];

@@ -14,7 +14,9 @@ function average(list, get) {
 
 async function getJSON(url, signal) {
   let res;
-  try { res = await fetch(url, { signal }); } catch (e) { if (e.name !== 'AbortError') network(false); throw e; }
+  // ESPN garde parfois une copie que les navigateurs refusent : la même adresse, à peine différente, en donne une bonne.
+  const again = (e) => { if (e.name === 'AbortError' || !navigator.onLine || !url.includes('espn.com')) throw e; return fetch(`${url}${url.includes('?') ? '&' : '?'}cc=1`, { signal }); };
+  try { res = await fetch(url, { signal }).catch(again); } catch (e) { if (e.name !== 'AbortError') network(false); throw e; }
   network(true);
   if (!res.ok) throw Object.assign(new Error(`le serveur a répondu ${res.status}`), { status: res.status });
   return res.json();

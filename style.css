@@ -134,7 +134,7 @@ button.item:active, .item[aria-selected="true"] { background: var(--fill); }
 .rail { gap: 12px; scroll-snap-type: x proximity; }
 .rail > * { flex: none; scroll-snap-align: start; }
 .heads { gap: 2px; }
-.head { flex: none; width: 86px; display: grid; justify-items: center; gap: 6px; }
+.head { flex: none; width: 90px; display: grid; justify-items: center; gap: 6px; }
 .head .ava { --size: 62px; }
 .head span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; letter-spacing: -.03em; }
 .head:active, .game:active, .tile:active { transform: scale(.97); }
