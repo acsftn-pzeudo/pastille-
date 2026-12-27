@@ -568,6 +568,7 @@ const NEWS_AT = 1;
 const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
   ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
+  ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
   ['paris', 'Partager un pari', 'Depuis ton ticket ou un pari enregistré : le lien rouvre le même ticket.'],
   ['nba', 'En hausse ce soir', 'Les joueurs attendus loin de leur moyenne, et pourquoi.'],
@@ -577,6 +578,7 @@ const NEWS = [
   ['nba', 'Idée de combiné', 'Sous les meilleurs paris du jour : choisis la cote que tu vises.'],
   ['tennis', 'Duel imaginaire', 'Compare deux joueurs sur la surface de ton choix.'],
   ['nhl', 'Équipes et classements', 'Touche une équipe pour voir ses résultats et ses joueurs.'],
+  ['paris', 'Sauvegarde complète', 'En bas de Mes paris : tes paris et tes joueurs suivis dans un petit fichier.'],
   ['paris', 'Où tu gagnes, où tu perds', 'Par sport, par type et par cote, dès 8 paris terminés.'],
 ];
 try { if (!localStorage.length) store.set('nouveautes', NEWS_AT); } catch { /* stockage interdit */ } // première visite : tout est nouveau, rien à annoncer
@@ -628,7 +630,7 @@ function followsView() {
     PARIS.now(),
     soon.length > 0 && block('Jouent aujourd\'hui', soon),
     soon.length > 0 && block('Les autres', rest),
-    h('p', { class: 'note' }, 'Les 10 derniers matchs, le plus récent à droite.'));
+    h('div', { class: 'stack tight' }, h('p', { class: 'note' }, 'Les 10 derniers matchs, le plus récent à droite.'), PARIS.safe()));
 }
 
 function unfollow(f) {
