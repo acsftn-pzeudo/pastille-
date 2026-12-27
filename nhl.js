@@ -472,7 +472,7 @@ return {
     nicknames: NICKNAMES,
     title: 'Hockey',
     placeholder: 'Joueur, équipe ou pari',
-    examples: ['McDavid 1 point', 'Matthews buteur', 'Vasilevskiy 25 arrêts'],
+    examples: ['McDavid 1 point', 'Matthews tirs', 'Vasilevskiy 25 arrêts'],
     footer: ['Données ESPN, match par match depuis 1993-94. Présaison exclue. Dates américaines.'],
     starsTitle: 'Meilleurs pointeurs',
     goal: ['but', 'buts'],

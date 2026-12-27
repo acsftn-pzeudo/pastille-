@@ -351,10 +351,11 @@ return {
     firstBet: { stat: 'pts', n: 10, dir: 'over' },
     aliases: ALIASES,
     special: [[/(?:^|\s)(?:triple[ -]?double|td)(?=\s|$)/, 'td'], [/(?:^|\s)(?:double[ -]?double|dd)(?=\s|$)/, 'dd']],
+    mend: (b) => (b.stat === 'pts' && b.n === 3 && b.dir === 'over' ? { stat: 'tpm', n: 2, dir: 'over', auto: true } : null), // « curry 3pts » : les tirs à trois points
     nicknames: NICKNAMES,
     title: 'Basket',
     placeholder: 'Joueur, équipe ou pari',
-    examples: ['LeBron 20 pts', 'Wembanyama 3 contres', 'Jokic triple-double'],
+    examples: ['LeBron 20 pts', 'Jokic rebonds', 'Wembanyama 3 contres', 'Curry 3pts'],
     footer: ['Données ESPN, match par match depuis 1993-94. Présaison et All-Star Game exclus. Dates américaines.'],
     starsTitle: 'Meilleurs marqueurs',
     goal: ['point', 'points'], // ce qu'on compte au tableau d'affichage

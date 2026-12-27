@@ -37,8 +37,10 @@ addEventListener('online', () => network(true));
 
 /* ---------- Comprendre « lebron 10 pts ou + » ---------- */
 for (const sport of Object.values(SPORTS)) {
-  sport.patterns = sport.aliases.map(([key, src]) => [key, new RegExp(
-    `(?:^|\\s)(plus de |moins de |au moins )?(\\d{1,3})\\s*(?:\\+|ou (?:\\+|plus))?\\s+(?:${src})(?![a-z0-9])(\\s*(?:ou\\s*)?(?:\\+|plus|moins|-)(?=\\s|$))?`)]);
+  const more = '(plus de |moins de |au moins )?(\\d{1,3})', end = '(\\s*(?:ou\\s*)?(?:\\+|plus|moins|-)(?=\\s|$))?';
+  sport.patterns = sport.aliases.map(([key, src]) => [key, new RegExp(`(?:^|\\s)${more}\\s*(?:\\+|ou (?:\\+|plus))?\\s+(?:${src})(?![a-z0-9])${end}`)]);
+  // Dans l'autre sens (« aces 10 »), puis la stat seule (« mcdavid buts ») : le seuil se règle alors sur le joueur.
+  sport.loose = sport.aliases.map(([key, src]) => [key, new RegExp(`(?:^|\\s)(?:${src})\\s+${more}${end}(?=\\s|$)`), new RegExp(`(?:^|\\s)(${src})(?=\\s|$)`)]);
 }
 
 function parseQuery(raw, key) {
@@ -50,14 +52,19 @@ function parseQuery(raw, key) {
   }
   // « 10pts » devient « 10 pts », sans toucher à « 3pts » quand il suit déjà un nombre (« 5 3pts »).
   const text = base.replace(/(^|\s)(\d{1,3})(\+?)(?=[a-z%])(?!(?:ers?|res?|eres?)(?![a-z]))/g, (all, pre, n, plus, at, whole) => (/\d\+?$/.test(whole.slice(0, at)) ? all : `${pre}${n}${plus} `));
-  for (const [stat, re] of sport.patterns) {
-    const m = text.match(re);
-    if (!m) continue;
+  const read = (stat, m) => {
     const under = m[1] === 'moins de ' || /moins|-/.test(m[3] || '');
     let n = Math.min(MAX_N, Number(m[2]));
     if (m[1] === 'plus de ') n += 1;
     if (m[1] === 'moins de ') n = Math.max(0, n - 1);
-    return { name: clean(text.replace(m[0], ' ')), bet: { stat, n, dir: under ? 'under' : 'over' } };
+    const bet = { stat, n, dir: under ? 'under' : 'over' };
+    return { name: clean(text.replace(m[0], ' ')), bet: sport.mend?.(bet) || bet };
+  };
+  for (const [stat, re] of sport.patterns) { const m = text.match(re); if (m) return read(stat, m); }
+  for (const [stat, re] of sport.loose) { const m = text.match(re); if (m) return read(stat, m); }
+  for (const [stat, , re] of sport.loose) {
+    const m = text.match(re), name = m && clean(text.replace(m[0], ' '));
+    if (name?.length > 1 && m[1].length > 2 && !/^(mins?|pas|inter|int)$/.test(m[1])) return { name, bet: { stat, n: sport.stats[stat].def, dir: 'over', auto: true } };
   }
   return { name: clean(text), bet: null };
 }
@@ -124,7 +131,23 @@ const visible = () => (lastN() ? S.recent.filter((g) => keep(g) && has(g)).slice
 const missing = () => (lastN() ? 0 : S.games.filter((g) => keep(g) && !has(g)).length);
 
 const units = (st, n) => (st.show ? st.show(n) : `${n} ${n > 1 ? st.many : st.one}`);
+// Sans seuil demandé, le plus haut palier que le joueur passe au moins 6 fois sur 10 sur ses 20 derniers matchs.
+function rungs(values, always) {
+  const low = Math.min(...values), high = Math.max(...values), marks = new Set(always);
+  const step = high - low <= 14 ? 1 : [2, 5, 10, 20, 50].find((t) => (high - low) / t <= 9) || 100;
+  for (let v = Math.max(1, Math.ceil(low / step) * step); v <= high; v += step) marks.add(v);
+  return [...marks].sort((a, b) => a - b);
+}
+function fit() {
+  const { stat: key, dir, auto } = S.bet, st = stats()[key], values = S.recent.map(st.get).filter((v) => v != null).slice(-20);
+  if (!auto) return;
+  S.bet = { stat: key, n: S.bet.n, dir };
+  if (st.fixed || values.length < 5) return;
+  const marks = rungs(values, []), fits = (v) => values.filter((x) => (dir === 'over' ? x >= v : x <= v)).length >= 0.6 * values.length;
+  S.bet.n = (dir === 'over' ? marks.findLast(fits) ?? marks[0] : marks.find(fits) ?? marks.at(-1)) ?? S.bet.n;
+}
 function betName(b = S.bet, key = S.sport) {
+  if (b.auto) return SPORTS[key].stats[b.stat].chip;
   const st = SPORTS[key].stats[b.stat];
   return st.fixed ? st.chip : `${units(st, b.n)} ou ${b.dir === 'over' ? '+' : 'moins'}`;
 }
@@ -181,7 +204,7 @@ function visit(key, p, bet, period = null) {
     S.editing = false;
     if (first) S.push = true;
     setSport(key);
-    openPlayer(p.id, bet && { stat: bet.stat, n: bet.n, dir: bet.dir }, period, p);
+    openPlayer(p.id, bet ? { stat: bet.stat, n: bet.n, dir: bet.dir, auto: bet.auto } : { ...S.bet, auto: true }, period, p);
   });
 }
 function goBack() {
@@ -200,7 +223,8 @@ async function openPlayer(id, bet, period, hint) {
     if (token !== S.token) return;
     const { player } = data;
     Object.assign(S, { player, data, seasons: data.seasons, recent: data.recent });
-    if (!Object.hasOwn(stats(), S.bet.stat)) S.bet = { ...sport().firstBet };
+    if (!Object.hasOwn(stats(), S.bet.stat)) S.bet = { ...sport().firstBet, auto: true };
+    fit();
     if (player.photo?.then) {
       const later = player.photo, key = S.sport;
       player.photo = hint?.photo || null;
@@ -708,7 +732,7 @@ const filtersOn = () => Object.keys(S.filters).filter(active).length;
 const resetFilters = update(() => { S.filters = {}; });
 const setN = (v) => { S.bet = { ...S.bet, n: Math.min(MAX_N, Math.max(0, Math.round(Number(v)) || 0)) }; render(); };
 function setStat(k) {
-  if (k !== S.bet.stat) S.bet = { stat: k, n: stats()[k].fixed ?? stats()[k].def, dir: stats()[k].fixed ? 'over' : S.bet.dir };
+  if (k !== S.bet.stat) { S.bet = { stat: k, n: stats()[k].fixed ?? stats()[k].def, dir: stats()[k].fixed ? 'over' : S.bet.dir, auto: true }; fit(); }
   render();
 }
 
@@ -747,11 +771,7 @@ function ladderView(list) {
   const st = stat(), { n, dir } = S.bet;
   if (st.fixed || !list.length) return null;
   const values = list.map(st.get);
-  const low = Math.min(...values), high = Math.max(...values);
-  const step = high - low <= 14 ? 1 : [2, 5, 10, 20, 50].find((t) => (high - low) / t <= 9) || 100;
-  const marks = new Set([n]);
-  for (let v = Math.max(1, Math.ceil(low / step) * step); v <= high; v += step) marks.add(v);
-  return h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Réussite à chaque seuil', 'data-rail': `ladder-${S.bet.stat}` }, [...marks].sort((a, b) => a - b).map((v) => {
+  return h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Réussite à chaque seuil', 'data-rail': `ladder-${S.bet.stat}` }, rungs(values, [n]).map((v) => {
     const rate = Math.round((values.filter((x) => (dir === 'over' ? x >= v : x <= v)).length / values.length) * 100);
     return h('button', { type: 'button', class: 'rung', 'data-k': `rung-${v}`, 'aria-pressed': String(v === n), 'aria-label': `${v} ou ${dir === 'over' ? 'plus' : 'moins'}, ${rate} %`, onclick: () => setN(v) },
       h('b', { class: 'num' }, `${v}${dir === 'over' ? '+' : '−'}`), h('small', null, `${rate} %`), track(rate));
@@ -1280,7 +1300,7 @@ input.addEventListener('input', () => {
   const parsed = Object.fromEntries(Object.keys(SPORTS).map((key) => [key, parseQuery(raw, key)]));
   const here = parsed[S.sport];
   if (!picking && !here.name && here.bet && S.player?.name && Object.hasOwn(stats(), here.bet.stat)) {
-    listOptions([['', [{ title: betName(here.bet), sub: `Appliquer à ${S.player.name}`, run: () => { closeDialogs(); S.bet = here.bet; render(); } }]]]);
+    listOptions([['', [{ title: betName(here.bet), sub: `Appliquer à ${S.player.name}`, run: () => { closeDialogs(); S.bet = here.bet; fit(); render(); } }]]]);
     return;
   }
   // Une stat reconnue dans un seul sport désigne ce sport.
