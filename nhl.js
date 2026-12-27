@@ -2,7 +2,7 @@
 /* La NHL : ses stats, son calcul des chances, ses textes. Le reste (calendrier, écrans) est dans ligue.js.
    Joueurs de champ et gardiens n'ont pas les mêmes stats : voir SPORTS.nhl.kinds, tout en bas. */
 league({ key: 'nhl', label: 'NHL', path: 'hockey/nhl', uid: 90, size: 32, opens: [8, 25], saved: 'jour-nhl', playoffs: 'Playoffs' }, (E) => {
-const { total, several, once, leagueMean, solve, absent, flips } = E;
+const { total, several, the, big, once, leagueMean, solve, absent, flips } = E;
 
 const yesNo = (yes, no) => ({ fixed: 1, show: (v) => (v ? yes : no) });
 const SKATER = {
@@ -444,9 +444,9 @@ return {
 
   profiles: [
     { k: 'sog', who: 'Tireurs', min: 2, word: 'tirs cadrés' },
-    { k: 'pts', of: 'g', who: 'Buteurs et passeurs', min: 0.5, text: (t, v, place) => `${several(t) ? 'Les' : 'Le'} ${t.name} encaisse${several(t) ? 'nt' : ''} ${v} buts par match, ${place} plus gros total des 32 équipes.` },
-    { k: 'ppp', who: 'Joueurs de supériorité', min: 0.15, text: (t, v, place) => `${several(t) ? 'Les' : 'Le'} ${t.name} encaisse${several(t) ? 'nt' : ''} un but sur ${v} % des supériorités adverses, ${place} plus fort taux des 32 équipes.` },
-    { k: 'sv', who: 'Gardien', min: 1, text: (t, v, place) => `Contre ${several(t) ? 'les' : 'le'} ${t.name}, les gardiens font ${v} arrêts par match, ${place} plus gros total des 32 équipes.` },
+    { k: 'pts', of: 'g', who: 'Buteurs et passeurs', min: 0.5, text: (t, v, place) => `${big(the(t))} encaisse${several(t) ? 'nt' : ''} ${v} buts par match, ${place} plus gros total des 32 équipes.` },
+    { k: 'ppp', who: 'Joueurs de supériorité', min: 0.15, text: (t, v, place) => `${big(the(t))} encaisse${several(t) ? 'nt' : ''} un but sur ${v} % des supériorités adverses, ${place} plus fort taux des 32 équipes.` },
+    { k: 'sv', who: 'Gardien', min: 1, text: (t, v, place) => `Contre ${the(t)}, les gardiens font ${v} arrêts par match, ${place} plus gros total des 32 équipes.` },
   ],
   duel: [['Buts marqués', 'own', 'g', 1], ['Buts encaissés', 'opp', 'g', -1], ['Tirs cadrés', 'own', 'sog', 1], ['Tirs subis', 'opp', 'sog', -1], ['Supériorités réussies', 'own', 'pp', 1, ' %'], ['Infériorités tenues', 'own', 'pk', 1, ' %']],
   method: 'Les chances viennent des matchs du joueur cette saison et la saison dernière, de son temps de glace récent, de l\'équipe en face et, dès qu\'elles sortent, des lignes des bookmakers (points, passes, tirs). Testé sur les matchs déjà joués : quand le site annonce 75 %, ça passe environ 75 % du temps. Il ne connaît pas les changements de lignes de dernière minute. Même à 80 %, ça rate 1 fois sur 5.',

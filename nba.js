@@ -88,6 +88,7 @@ function teams(data) {
    - corrigée des absents : ce qui manque ce soir dans l'équipe, moins ce qui manquait d'habitude, fois « lift » ;
    - loi binomiale négative, puis rapprochée un peu de 50 % (les tout premiers choix étaient annoncés trop haut).
    Essayés et écartés parce qu'ils dégradaient les prévisions : défense par poste, écart avec / sans un coéquipier.
+   Mesurés sur 422 matchs, rien à corriger : match la veille, domicile, total attendu par les bookmakers (écarts de 0 à 1 %).
    typ = variance habituelle pour une moyenne donnée ; by = ce qu'on compte chez les absents.
    Quand la ligne des bookmakers est connue, elle compte pour 85 % de la moyenne : comparée à la nôtre sur 29 000 lignes
    de 342 matchs, elle se trompe moins (ils savent qui jouera moins, qui revient). Elle est un peu haute (2,5 %), d'où BOOK.fix,

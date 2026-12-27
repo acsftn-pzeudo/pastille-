@@ -16,7 +16,10 @@ const CURRENT = now >= new Date(now.getFullYear(), ...base.opens) ? now.getFullY
 const FIRST = 1994; // ESPN n'a pas le match par match avant 1993-94
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
-const several = (t) => /s$/.test(t.name); // les Knicks, le Heat
+const several = (t) => /s$/.test(t.name); // les Knicks, le Heat, l'Avalanche
+const named = (t, many, one, vowel) => (several(t) ? `${many} ${t.name}` : /^[AEIOU]/.test(t.name) ? `${vowel}${t.name}` : `${one} ${t.name}`);
+const the = (t) => named(t, 'les', 'le', 'l\''), ofThe = (t) => named(t, 'des', 'du', 'de l\''), toThe = (t) => named(t, 'aux', 'au', 'à l\'');
+const big = (text) => text[0].toUpperCase() + text.slice(1);
 const nth = (n) => (n === 1 ? 'le' : `${n}e`);
 
 /* ---------- Joueurs ---------- */
@@ -434,7 +437,7 @@ function totalCard(g, m, results) {
   const who = both ? null : g[choice.total];
   const rung = (n) => {
     const c = dir === 'over' ? T.over(e, choice.total, n) : 1 - T.over(e, choice.total, n + 1);
-    const leg = { t: 'g', s: key, who: choice.total, name: who ? `${name} ${several(who) ? 'des' : 'du'} ${who.name}` : `Total de ${T.word}`, color: (who || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir, p: c };
+    const leg = { t: 'g', s: key, who: choice.total, name: who ? `${name} ${ofThe(who)}` : `Total de ${T.word}`, color: (who || g.home).color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir, p: c };
     return h('button', { type: 'button', class: 'rung', 'data-k': `t-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${n} ${T.word} ou ${dir === 'over' ? 'plus' : 'moins'}, ${percent(c)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
       h('b', { class: 'num' }, `${n}${dir === 'over' ? '+' : '−'}`), h('small', null, percent(c)), track(c * 100));
   };
@@ -454,6 +457,13 @@ function totalCard(g, m, results) {
    C.margin(e, g, n) = chance que l'équipe à domicile finisse avec au moins n d'avance. */
 const lead = (e, g, who, n) => (who === 'home' ? C.margin(e, g, n) : 1 - C.margin(e, g, 1 - n));
 const winLeg = (e, g, side, n) => ({ t: 'w', s: key, who: side, name: g[side].name, color: g[side].color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir: 'over', p: lead(e, g, side, n) });
+// Une équipe qui a joué la veille arrive fatiguée : dit en haut de l'analyse, pas seulement dans le face-à-face.
+const tiredOne = (g, list) => list.length > 0 && g.date - list.at(-1).date < 36 * 36e5;
+function tiredText(g, results) {
+  const out = [g.away, g.home].filter((t, i) => tiredOne(g, results[i]));
+  if (out.length === 2) return 'Les deux équipes ont joué la veille.';
+  return out.length === 1 && `${big(the(out[0]))} ${several(out[0]) ? 'ont' : 'a'} joué la veille, pas l'équipe d'en face.`;
+}
 function issueCard(g, m, results) {
   const e = C.total.expected(g, m.league, results), home = lead(e, g, 'home', 1), who = choice.side || (home >= 0.5 ? 'home' : 'away');
   const winner = (side) => {
@@ -466,7 +476,7 @@ function issueCard(g, m, results) {
     return h('button', { type: 'button', class: 'rung', 'data-k': `w-${who}-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${g[who].name}, handicap ${sign}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
       h('b', { class: 'num' }, sign), h('small', null, percent(leg.p)), track(leg.p * 100));
   };
-  return h('section', { class: 'card stack' }, h('h2', null, 'Qui va gagner ?'), h('div', { class: 'winner' }, winner('away'), winner('home')),
+  return h('section', { class: 'card stack' }, h('h2', null, 'Qui va gagner ?'), h('div', { class: 'winner' }, winner('away'), winner('home')), tiredText(g, results) && h('p', { class: 'note' }, tiredText(g, results)),
     seg('Handicap pour', [['away', g.away.name], ['home', g.home.name]], who, (v) => pick('side', v)()),
     h('div', { class: 'scrollx ladder', role: 'group', 'aria-label': 'Chance à chaque handicap', 'data-rail': `w-${who}` }, C.edges(e, g, who).map(rung)),
     h('p', { class: 'note' }, `Handicap −${C.edge},5 : l'équipe doit gagner de ${C.edge + 1} ou plus. +${C.edge},5 : elle peut perdre de ${C.edge}, pas plus. ${g.win ? C.issueNote : 'Pas encore de cote des bookmakers : estimé avec les résultats des deux équipes.'}`));
@@ -535,8 +545,8 @@ function profilesCard(g, m, open) {
     const all = C.profiles.map((x) => ({ ...x, rank: rankOf(m.league, foe.id, 'opp', x.of || x.k) })).sort((a, b) => a.rank - b.rank);
     const mean = (p, k) => total(p.games.map(C.stats[k].get)) / p.games.length;
     const good = all.filter((x) => x.rank <= 8).slice(0, 3), hard = all.filter((x) => x.rank >= SIZE - 7);
-    const text = (x, v) => (x.text ? x.text(foe, dec(v), nth(x.rank)) : `Les adversaires ${several(foe) ? 'des' : 'du'} ${foe.name} font ${dec(v)} ${x.word} par match, ${nth(x.rank)} plus gros total des ${SIZE} équipes.`);
-    return h('div', { class: 'x-block' }, h('div', { class: 'x-head' }, teamBadge(us.abbr), h('h3', null, `${us.name} face ${several(foe) ? 'aux' : 'au'} ${foe.name}`)),
+    const text = (x, v) => (x.text ? x.text(foe, dec(v), nth(x.rank)) : `Les adversaires ${ofThe(foe)} font ${dec(v)} ${x.word} par match, ${nth(x.rank)} plus gros total des ${SIZE} équipes.`);
+    return h('div', { class: 'x-block' }, h('div', { class: 'x-head' }, teamBadge(us.abbr), h('h3', null, `${us.name} face ${toThe(foe)}`)),
       good.map((x) => h('div', { class: 'x-prof' }, h('b', null, x.who), h('p', { class: 'note' }, text(x, m.league[foe.id].opp[x.of || x.k])),
         h('div', { class: 'x-names' }, m.players.filter((p) => p.side === side && C.regular(p) && !absent(p) && mean(p, x.k) >= (x.min ?? 0.8)).sort((a, b) => mean(b, x.k) - mean(a, x.k)).slice(0, 3).map((p) => h('button', { type: 'button', class: 'chip', onclick: () => open(p, x.k, Math.max(1, Math.floor(mean(p, x.k)))) }, tail(p.name), h('b', { class: 'num' }, dec(mean(p, x.k)))))))),
       !good.length && h('p', { class: 'note' }, 'Aucun profil nettement avantagé : cette défense ne laisse pas de point faible clair.'),
@@ -549,7 +559,7 @@ function duelCard(g, m, results) { // C.duel : [titre, own ou opp, stat, 1 = plu
   const side = (t, [, s, k, way]) => { const r = rankOf(m.league, t.id, s, k); return { v: m.league[t.id][s][k], rank: way < 0 ? SIZE + 1 - r : r }; };
   const cell = (x, best, unit = '') => h('div', { class: best ? 'best' : null }, h('b', { class: 'num' }, dec(x.v) + unit), h('small', null, x.rank === 1 ? '1er' : `${x.rank}e`));
   const form = (t, list) => list.length > 0 && h('div', { class: 'x-form' }, h('span', null, t.name), h('span', { class: 'beads' }, list.slice(-5).map((r) => h('i', { class: `bead ${r.us > r.them ? 'ok' : 'ko'}` }, r.us > r.them ? 'V' : 'D'))),
-    g.date - list.at(-1).date < 36 * 36e5 && h('span', { class: 'tag' }, 'A joué la veille'));
+    tiredOne(g, list) && h('span', { class: 'tag' }, 'A joué la veille'));
   return h('section', { class: 'card stack' }, h('h2', null, 'Face à face'),
     h('div', { class: 'duel' }, h('div', { class: 'd-top' }, teamBadge(g.away.abbr), h('span', null, `par match, rang sur ${SIZE}`), teamBadge(g.home.abbr)),
       C.duel.map((row) => { const a = side(g.away, row), b = side(g.home, row); return h('div', null, cell(a, row[3] && a.rank < b.rank, row[4]), h('span', null, row[0]), cell(b, row[3] && b.rank < a.rank, row[4])); })),
@@ -958,7 +968,7 @@ const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
 // Les colonnes communes à tous les tableaux de matchs, puis celles de la ligue.
 const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${letter(g)} ${g.score}`, true], ...list];
 
-const C = setup({ V3, CURRENT, total, several, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
+const C = setup({ V3, CURRENT, total, several, the, big, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
 const T = teamPages({ key, label: base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, teamBadge, opener, openGame, people });
 
 SPORTS[key] = {
