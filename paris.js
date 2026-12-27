@@ -276,7 +276,9 @@ const PARIS = (() => {
     const after = bets().map((b) => {
       if (status(b) !== 'open') return b;
       const next = { ...b, legs: b.legs.map((l) => { const f = l.res ? null : follow(l); if (!f?.done) return l; changed = true; return { ...l, res: { v: f.v ?? null, ok: f.ok ?? null, note: f.note || '' } }; }) };
-      if (status(next) !== 'open') ended.push(next);
+      if (status(next) === 'open') return next;
+      next.unseen = true; // gardé en vue sur l'accueil jusqu'à la prochaine visite de « Mes paris »
+      ended.push(next);
       return next;
     });
     if (!changed) return false;
@@ -353,6 +355,16 @@ const PARIS = (() => {
   function now(key) {
     const all = running(), shown = key ? all.filter((b) => b.legs.some((l) => l.s === key)).slice(0, 2) : all;
     return group('Mes paris en direct', shown, null, shown.length < all.length && h('button', { type: 'button', class: 'link', 'data-k': 'all-live', onclick: () => goTab('paris') }, `Voir les ${all.length}`));
+  }
+  // Sur l'accueil : ce qui s'est terminé depuis ta dernière visite de « Mes paris ».
+  function ended() {
+    const list = bets().filter((b) => b.unseen);
+    if (!list.length) return null;
+    const sum = list.reduce((a, b) => a + gain(b), 0), count = [['won', 'gagné'], ['lost', 'perdu'], ['void', 'remboursé'], ['fix', 'à corriger']].map(([k, word]) => [list.filter((b) => status(b) === k).length, word]).filter(([n]) => n);
+    const said = list.length > 1 ? count.map(([n, word]) => `${n} ${word}${n > 1 && !word.includes(' ') ? 's' : ''}`).join(', ') : WORDS[status(list[0])];
+    return h('div', { class: 'list', 'data-k': 'ended' }, h('button', { type: 'button', class: 'item', onclick: () => goTab('paris') },
+      h('span', { class: 'glyph', 'aria-hidden': 'true' }, icon('ticket')), h('span', { class: 'txt' }, h('b', null, list.length > 1 ? `${list.length} paris terminés` : nameOf(list[0])), h('small', null, said)),
+      h('span', { class: `val num ${sum > 0 ? 'good' : sum < 0 ? 'bad' : ''}` }, Math.abs(sum) < 1000 ? euro(sum, true) : euro(Math.round(sum), true).replace(',00', '')), chevron()));
   }
   const on = (gid) => group('Mes paris sur ce match', bets().filter((b) => b.legs.some((l) => l.gid === gid)));
 
@@ -479,6 +491,7 @@ const PARIS = (() => {
 
   let shown = 12;
   function view() {
+    if (bets().some((b) => b.unseen)) saveBets(bets().map(({ unseen, ...b }) => b)); // c'est vu
     queueMicrotask(() => { if (refresh()) render(); });
     const hot = running(), all = bets(), open = all.filter((b) => !DONE.includes(status(b)) && !hot.some((x) => x.id === b.id)), done = all.filter((b) => DONE.includes(status(b))).sort((a, b) => endOf(b) - endOf(a) || b.at - a.at);
     const head = h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, 'Mes paris'), all.length > 0 && h('button', { type: 'button', class: 'link', 'data-k': 'manual', onclick: openManual }, 'Autre pari'));
@@ -565,5 +578,5 @@ const PARIS = (() => {
     return x.live ? h('span', { class: 'f-live' }, mark(x.ok === true ? 'true' : x.ok === false ? 'false' : '', fixed(leg) ? (x.ok ? '✓' : '…') : String(x.v ?? '–')), run(leg, x)) : null;
   };
 
-  return { has, toggle, edge, fill, openLive, receive, row, chance: together, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
+  return { has, toggle, edge, fill, openLive, receive, row, chance: together, paintBar, view, refresh, offer, now, ended, on, progress, follow, legLine, hot: () => running().length };
 })();

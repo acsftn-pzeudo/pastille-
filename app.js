@@ -545,7 +545,7 @@ const NEWS = [
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
   ['paris', 'Partager un pari', 'Depuis ton ticket ou un pari enregistré : le lien rouvre le même ticket.'],
   ['nba', 'En hausse ce soir', 'Les joueurs attendus loin de leur moyenne, et pourquoi.'],
-  ['nba', 'Lignes des bookmakers', 'Elles rendent les prévisions NBA plus justes. Tu les vois sur la fiche du joueur.'],
+  ['nba', 'Lignes des bookmakers', 'En NBA et en NHL, elles rendent les prévisions plus justes. Tu les vois sur la fiche du joueur.'],
   ['nba', 'Double-double', 'La chance du soir sur la fiche du joueur, et une liste dans les meilleurs paris.'],
   ['nhl', 'En pleine série', 'Les joueurs du soir qui enchaînent, en NBA et en NHL.'],
   ['nba', 'Idée de combiné', 'Sous les meilleurs paris du jour : choisis la cote que tu vises.'],
@@ -575,6 +575,7 @@ function homeView() {
       h('div', { class: 'pagehead' }, h('div', null, h('p', { class: 'over' }, sport().nightName?.() || dateText(new Date(), { weekday: 'long', day: 'numeric', month: 'long' })), h('h1', { class: 'large' }, sport().title))),
       h('button', { type: 'button', class: 'field', onclick: openFinder }, icon('find'), sport().placeholder)),
     newsCard(),
+    PARIS.ended(),
     parts,
     up && h('section', null, h('h2', null, 'Données'),
       h('div', { class: 'list' }, h('button', { type: 'button', class: 'item', onclick: () => { up.open(); openSheet(up.title, up.view); } }, h('span', { class: 'glyph' }, icon('sync')),
@@ -586,7 +587,7 @@ function followsView() {
   const head = (extra) => h('div', { class: 'pagehead' }, h('h1', { class: 'large' }, 'Suivis'), extra);
   if (!list.length) {
     const sample = [28, 31, 17, 25, 22, 19, 33, 27, 24, 30].map((v) => h('i', { class: `bead ${v >= 20 ? 'ok' : 'ko'}` }, String(v)));
-    return h('div', { class: 'page' }, h('div', null, head(),
+    return h('div', { class: 'page' }, h('div', null, head()), PARIS.ended(), PARIS.now(), h('div', null,
       h('div', { class: 'card empty' }, h('span', { class: 'beads num', 'aria-hidden': 'true' }, sample), h('b', null, 'Garde tes paris sous la main'), 'Ouvre un joueur, règle la stat et le seuil, puis touche Suivre. Ses 10 derniers matchs s\'afficheront ici.',
         h('button', { type: 'button', class: 'primary', onclick: openFinder }, 'Chercher un joueur'))));
   }
@@ -597,6 +598,7 @@ function followsView() {
   return h('div', { class: 'page wide' },
     h('div', null, head(h('button', { type: 'button', class: 'link', 'data-k': 'edit', onclick: update(() => { S.editing = !S.editing; }) }, S.editing ? 'OK' : 'Modifier')),
       !soon.length && block('', rest)),
+    PARIS.ended(),
     PARIS.now(),
     soon.length > 0 && block('Jouent aujourd\'hui', soon),
     soon.length > 0 && block('Les autres', rest),
