@@ -8,7 +8,8 @@ const PARIS = (() => {
   const show = (v) => (v ? String(v).replace('.', ',') : '');
 
   /* ---------- Ticket ---------- */
-  const slot = (l) => (l.t === 'd' ? `${l.gid}|${[l.id, l.id2].sort().join('-')}|${l.k}` : l.t === 'p' ? `${l.gid}|${l.id}|${l.k}` : `${l.gid}|${l.t === 'w' || l.t === 'r' ? 'w' : l.who}`); // un seul pari sur le résultat par match
+  const piece = (l) => l.reg && !(l.s === 'nhl' && l.reg === 1); // les 60 minutes du hockey, c'est presque tout le match
+  const slot = (l) => (l.t === 'd' ? `${l.gid}|${[l.id, l.id2].sort().join('-')}|${l.k}` : l.t === 'p' ? `${l.gid}|${l.id}|${l.k}` : `${l.gid}|${l.t === 'w' || l.t === 'r' ? piece(l) ? 'part' : 'w' : l.who}`); // un pari sur le résultat du match, et un sur celui d'un morceau : « mène à la mi-temps et gagne »
   const same = (a, b) => slot(a) === slot(b) && a.t === b.t && (a.reg || 0) === (b.reg || 0) && a.id === b.id && a.who === b.who && a.n === b.n && a.dir === b.dir;
   const plus = (v, show = String) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${show(Math.abs(v))}`, edge = (n) => plus(0.5 - n, dec); // écart minimum 5 = handicap −4,5
   const legs = () => store.get('ticket', []).filter((l) => l.date > Date.now() - 432e5); // les vieux matchs sortent tout seuls
