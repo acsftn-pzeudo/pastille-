@@ -343,6 +343,7 @@ return {
     return g.line && `${g.spread ? `${top.name} favori${several(top) ? 's' : ''} de ${signed(Math.abs(g.spread))} · ` : ''}${signed(g.line)} points attendus`;
   },
   periods: { count: 4, title: 'Score par quart-temps', extra: (i) => `P${i ? i + 1 : ''}` },
+  contest: { pts: 1, reb: 1, ast: 1, tpm: 1, pra: 1 },
   duels: [['pts', 'Points'], ['reb', 'Rebonds'], ['ast', 'Passes']],
   versus: [['fgp', 'Tirs réussis', '%'], ['tpp', '3 points réussis', '%'], ['reb', 'Rebonds', ''], ['ast', 'Passes', ''], ['to', 'Balles perdues', '', true], ['paint', 'Points dans la raquette', '']],
   box: [box],

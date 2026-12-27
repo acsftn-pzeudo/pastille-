@@ -1,6 +1,6 @@
 'use strict';
 /* Ticket en préparation, paris enregistrés et leur résultat. Tout reste sur l'appareil (localStorage).
-   Une ligne de pari (leg) : t = 'p' joueur, 'g' points d'un match, 'm' écrite à la main. */
+   Une ligne de pari (leg) : t = 'p' joueur, 'd' duel de deux joueurs, 'w' vainqueur ou handicap, 'g' points d'un match, 'm' écrite à la main. */
 const PARIS = (() => {
   const euro = (v, sign) => `${sign && v > 0 ? '+' : ''}${v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}`.replace('-', '−');
   const number = (text) => { const v = Number(String(text).replace(',', '.').replace(/[\s€]/g, '')); return Number.isFinite(v) ? v : NaN; };
@@ -8,13 +8,13 @@ const PARIS = (() => {
   const show = (v) => (v ? String(v).replace('.', ',') : '');
 
   /* ---------- Ticket ---------- */
-  const slot = (l) => (l.t === 'p' ? `${l.gid}|${l.id}|${l.k}` : `${l.gid}|${l.t === 'w' ? 'w' : l.who}`); // un seul pari « vainqueur ou handicap » par match
-  const same = (a, b) => slot(a) === slot(b) && a.who === b.who && a.n === b.n && a.dir === b.dir;
+  const slot = (l) => (l.t === 'd' ? `${l.gid}|${[l.id, l.id2].sort().join('-')}|${l.k}` : l.t === 'p' ? `${l.gid}|${l.id}|${l.k}` : `${l.gid}|${l.t === 'w' ? 'w' : l.who}`); // un seul pari « vainqueur ou handicap » par match
+  const same = (a, b) => slot(a) === slot(b) && a.id === b.id && a.who === b.who && a.n === b.n && a.dir === b.dir;
   const plus = (v, show = String) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${show(Math.abs(v))}`, edge = (n) => plus(0.5 - n, dec); // écart minimum 5 = handicap −4,5
   const legs = () => store.get('ticket', []).filter((l) => l.date > Date.now() - 432e5); // les vieux matchs sortent tout seuls
   const typed = { odds: '', stake: '', name: '' };
   const has = (leg) => legs().some((l) => same(l, leg));
-  const FIELDS = ['t', 's', 'id', 'who', 'name', 'color', 'gid', 'date', 'match', 'k', 'n', 'dir', 'p', 'parts', 'side', 'u'];
+  const FIELDS = ['t', 's', 'id', 'who', 'name', 'color', 'gid', 'date', 'match', 'k', 'n', 'dir', 'p', 'parts', 'side', 'u', 'id2'];
   function setLegs(list) {
     store.set('ticket', list);
     typed.odds = ''; // autre combiné, autre cote
@@ -38,7 +38,7 @@ const PARIS = (() => {
   }
 
   /* Partager : le lien contient les paris eux-mêmes (ni mise, ni cote, ni rien d'autre), et rouvre le même ticket. */
-  const SENT = ['t', 's', 'id', 'who', 'name', 'color', 'gid', 'date', 'match', 'k', 'n', 'dir', 'p', 'side', 'parts'];
+  const SENT = ['t', 's', 'id', 'who', 'name', 'color', 'gid', 'date', 'match', 'k', 'n', 'dir', 'p', 'side', 'parts', 'id2'];
   function send(list, p) {
     const data = JSON.stringify(list.map((l) => SENT.map((f) => (f === 'p' && l.p != null ? Math.round(1e3 * l.p) / 1e3 : l[f] ?? null))));
     const code = btoa(String.fromCharCode(...new TextEncoder().encode(data))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
@@ -100,6 +100,7 @@ const PARIS = (() => {
     list.forEach((l, i) => { const key = l.gid ? `${l.s}|${l.gid}` : `x${i}`; games.set(key, [...(games.get(key) || []), l]); });
     let all = 1;
     for (const game of games.values()) {
+      if (game.some((d) => d.t === 'd' && game.some((l) => l !== d && [l.id, l.id2].some((x) => x && [d.id, d.id2].includes(x))))) return null; // un duel et un autre pari sur le même joueur : lien trop fort, jamais mesuré
       const joint = SPORTS[game[0].s]?.joint, groups = new Map();
       game.forEach((l, i) => { const key = joint ? 'match' : l.t === 'p' ? l.id : `x${i}`; groups.set(key, [...(groups.get(key) || []), l]); });
       let one = joint ? 1 : lift(game);
@@ -118,8 +119,8 @@ const PARIS = (() => {
     return all;
   }
 
-  const legText = (l) => (l.t === 'w' ? l.n === 1 ? 'Victoire' : `Handicap ${edge(l.n)}` : l.t === 'p' ? betName({ stat: l.k, n: l.n, dir: l.dir }, l.s) : l.t === 'g' ? `${l.n} ${SPORTS[l.s].goal[l.n > 1 ? 1 : 0]} ou ${l.dir === 'over' ? '+' : 'moins'}` : '');
-  const face = (l) => (l.t === 'p' && !SPORTS[l.s]?.shared?.(l.k) ? avatar({ name: l.name, color: l.color, photo: SPORTS[l.s]?.face?.(l.id) }) : h('span', { class: 'glyph', 'aria-hidden': 'true' }, icon(l.t === 'm' ? 'ticket' : l.s)));
+  const legText = (l) => (l.t === 'd' ? `Duel, ${SPORTS[l.s].stats[l.k].chip.toLowerCase()}` : l.t === 'w' ? l.n === 1 ? 'Victoire' : `Handicap ${edge(l.n)}` : l.t === 'p' ? betName({ stat: l.k, n: l.n, dir: l.dir }, l.s) : l.t === 'g' ? `${l.n} ${SPORTS[l.s].goal[l.n > 1 ? 1 : 0]} ou ${l.dir === 'over' ? '+' : 'moins'}` : '');
+  const face = (l) => (l.t === 'd' || (l.t === 'p' && !SPORTS[l.s]?.shared?.(l.k)) ? avatar({ name: l.name, color: l.color, photo: SPORTS[l.s]?.face?.(l.id) }) : h('span', { class: 'glyph', 'aria-hidden': 'true' }, icon(l.t === 'm' ? 'ticket' : l.s)));
 
   const addButton = (leg, label = `${leg.name}, ${legText(leg)}`) => {
     const on = has(leg);
@@ -192,7 +193,7 @@ const PARIS = (() => {
         h('button', { type: 'button', class: 'drop', 'data-k': `drop-${slot(l)}`, 'aria-label': `Retirer ${l.name}, ${legText(l)}`, onclick: () => setLegs(legs().filter((x) => !same(x, l))) }, icon('close'))))),
       h('div', { class: 'card stack' },
         h('dl', { class: 'chances' }, h('div', null, h('dt', null, now.length > 1 ? 'Chance que tout passe' : 'Chance que ça passe'), h('dd', { class: 'num' }, c == null ? '–' : percent(c))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, c == null ? '–' : cote(c)))),
-        c == null && h('p', { class: 'note' }, 'Un des paris ne peut pas être estimé (stat rare ou trop peu de matchs). Tu peux quand même l\'enregistrer.'),
+        c == null && h('p', { class: 'note' }, 'Un des paris ne peut pas être estimé (stat rare, trop peu de matchs, ou duel avec un joueur déjà dans le ticket). Tu peux quand même l\'enregistrer.'),
         now.some((l, i) => l.gid && now.findIndex((x) => x.gid === l.gid) < i) && h('p', { class: 'note' }, 'Plusieurs paris sur le même match : le calcul tient compte de leur lien.'),
         h('div', { class: 'two' }, field('Cote du bookmaker', 'odds', typed.odds, (v) => { typed.odds = v; again(); }, { placeholder: '1,85' }), field('Mise (€)', 'stake', typed.stake, (v) => { typed.stake = v; again(); }, { placeholder: '10' })),
         box, oops && oopsLine(),
@@ -233,7 +234,13 @@ const PARIS = (() => {
     if (r.state === 'off') return { note: r.note };
     if (blind(l) && (r.state !== 'post' || r.players[l.id])) return r.state === 'post' ? { note: 'Match terminé, à toi de dire si c\'est passé', wait: true } : { note: r.note }; // pas de relevé en direct
     const line = r.players[l.id], done = r.state === 'post', live = !done;
-    if (l.t === 'p' && done && Object.keys(r.players).length < (SPORTS[l.s].least || 0)) return { note: 'Terminé, stats pas encore publiées' }; // sinon le joueur passerait pour absent
+    if ((l.t === 'p' || l.t === 'd') && done && Object.keys(r.players).length < (SPORTS[l.s].least || 0)) return { note: 'Terminé, stats pas encore publiées' }; // sinon le joueur passerait pour absent
+    if (l.t === 'd') {
+      const [a, b] = [line, r.players[l.id2]], of = (x) => (x ? SPORTS[l.s].stats[l.k].get(x) : 0);
+      if (done && !(a && b)) return { v: null, ok: null, done, note: 'N\'a pas joué' };
+      const v = of(a) - of(b);
+      return { v, ok: !done ? undefined : v ? v > 0 : null, done, live, note: done && !v ? 'Égalité' : r.note };
+    }
     if (l.t === 'w') { // rien n'est sûr avant la fin : une avance se perd
       const v = l.who === 'home' ? r.home - r.away : r.away - r.home, ok = done ? v >= l.n : undefined;
       return { v, ok, done, live, note: r.note, p: live ? SPORTS[l.s].chanceNow(l, r) : null };
@@ -254,7 +261,7 @@ const PARIS = (() => {
       going ||= Boolean(f.live || f.done);
       if (f.ok === false) return { going: true, p: 0 };
       if (f.ok || (f.done && f.ok === null)) continue;
-      const p = f.live ? f.p : l.p, key = l.t === 'p' ? `${l.s}|${l.id}` : `${l.gid}|${l.who}`;
+      const p = f.live ? f.p : l.p, key = l.t === 'p' ? `${l.s}|${l.id}` : l.t === 'd' ? slot(l) : `${l.gid}|${l.who}`;
       if (p == null || seen.has(key)) all = null;
       seen.add(key);
       if (l.gid) open.push({ ...l, p });
@@ -309,23 +316,24 @@ const PARIS = (() => {
   // Ce qu'il reste à faire, en clair. Double-double : pas de seuil, on montre les stats qui comptent.
   const fixed = (l) => l.t === 'p' && SPORTS[l.s].stats[l.k].fixed;
   const totals = (x) => x.text ?? `${x.pts} pts, ${x.reb} reb, ${x.ast} pas`;
+  const byGap = (l) => l.t === 'w' || l.t === 'd'; // on montre une avance, pas un total
   function left(l, f) {
     if (f.ok === true) return 'C\'est passé';
     if (f.ok === false) return 'Raté';
     if (f.v == null) return l.t !== 'p' ? '' : f.line ? 'Décidé à la fin du match' : 'Pas encore en jeu';
-    if (l.t === 'w') return f.v === 0 ? 'À égalité' : f.v > 0 ? 'Devant' : 'Derrière'; // l'écart est dans la pastille
+    if (byGap(l)) return f.v === 0 ? 'À égalité' : f.v > 0 ? 'Devant' : 'Derrière'; // l'écart est dans la pastille
     if (fixed(l)) return totals(f.line);
     return l.dir === 'over' ? `Encore ${l.n - f.v}` : f.v === l.n ? 'Limite atteinte' : `Marge de ${l.n - f.v}`;
   }
   // Avancée en direct : chrono, ce qu'il reste, et la barre jusqu'au seuil.
   const run = (l, f, quiet = false) => h('span', { class: `run ${f.ok === true ? 'r-ok' : f.ok === false ? 'r-ko' : ''}` },
     h('span', { class: 'run-top' }, !quiet && h('small', { class: 'onair num' }, f.note), h('small', { class: 'left' }, left(l, f))),
-    f.v != null && !fixed(l) && l.t !== 'w' && track(l.n ? Math.min(100, (100 * f.v) / l.n) : 100));
+    f.v != null && !fixed(l) && !byGap(l) && track(l.n ? Math.min(100, (100 * f.v) / l.n) : 100));
   // big : ligne détaillée qu'on peut toucher (ou ce qu'il faut faire au toucher). quiet : même match que la ligne d'avant, rien à répéter.
   function legLine(l, big = false, quiet = false, alone = false) {
     const f = follow(l), when = l.date ? new Date(l.date) : null;
-    const text = f.done && f.ok == null ? f.note === 'Abandon' ? 'Abandon, souvent remboursé' : 'Pas joué, pari annulé' : f.wait ? f.note : quiet ? '' : f.done ? l.match : f.note || (l.t === 'm' ? '' : when > Date.now() ? bits([`${dayWord(when)} ${hour(when)}`, l.match]) : l.match);
-    const bead = fixed(l) && f.v != null ? (f.ok ? '✓' : f.done ? '✗' : '…') : f.v != null ? l.t === 'w' ? plus(f.v) : String(f.v) : f.done ? '–' : '';
+    const text = f.done && f.ok == null ? l.t === 'd' && f.v === 0 ? 'Égalité : vois la règle de ton bookmaker' : f.note === 'Abandon' ? 'Abandon, souvent remboursé' : 'Pas joué, pari annulé' : f.wait ? f.note : quiet ? '' : f.done ? l.match : f.note || (l.t === 'm' ? '' : when > Date.now() ? bits([`${dayWord(when)} ${hour(when)}`, l.match]) : l.match);
+    const bead = fixed(l) && f.v != null ? (f.ok ? '✓' : f.done ? '✗' : '…') : f.v != null ? byGap(l) ? plus(f.v) : String(f.v) : f.done ? '–' : '';
     const kids = [mark(f.ok === true ? 'true' : f.ok === false ? 'false' : '', bead),
       h('span', { class: 'txt' }, big && l.t !== 'm' ? [h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l))] : h('b', null, l.t === 'm' ? l.name : `${l.t !== 'p' || l.name.length + legText(l).length < 32 ? l.name : `${l.name[0]}.\u00a0${tail(l.name)}`}, ${legText(l).replaceAll(' ', '\u00a0')}`), f.live ? run(l, f, quiet) : text && h('small', null, text)),
       f.live && f.p != null && !alone && h('b', { class: 'num b-now', 'data-roll': '', 'aria-label': `Chance en direct ${percent(f.p)}` }, percent(f.p))];
@@ -534,6 +542,7 @@ const PARIS = (() => {
     const from = SPORTS[l.s]?.peek ? l.s : 'nba';
     const common = { t: l.t, s: from, name: l.name.slice(0, 120), color: /^[0-9a-f]{3,6}$/i.test(l.color) ? l.color : '8e8e93', gid: l.gid, date: l.date, match: String(l.match || '').slice(0, 80), n: l.n, dir: l.dir, p: Number.isFinite(l.p) ? l.p : null, res };
     if (l.t === 'p') return /^((atp|wta):[a-z0-9-]+|\d+)$/.test(l.id) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }), ...(Array.isArray(l.parts) && l.parts.length === 3 && l.parts.every((x) => x >= 0 && x <= 1) && { parts: l.parts }) } : null;
+    if (l.t === 'd') return [l.id, l.id2].every((x) => /^\d+$/.test(x)) && SPORTS[from].stats[l.k] ? { ...common, id: l.id, id2: l.id2, k: l.k, ...([0, 1].includes(l.side) && { side: l.side }) } : null;
     if (l.t === 'w') return ['home', 'away'].includes(l.who) && Number.isInteger(l.n) ? { ...common, who: l.who } : null;
     return l.t === 'g' && ['both', 'home', 'away'].includes(l.who) ? { ...common, who: l.who } : null;
   }

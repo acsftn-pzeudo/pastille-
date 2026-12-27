@@ -80,7 +80,7 @@ const table = (data) => { // ligne par ligne, avec le nom des colonnes
   return data.athletes.map(({ athlete, categories }) => ({ athlete, v: Object.fromEntries(categories.flatMap((c) => names[c.name].map((n, i) => [n, c.totals[i]]))) }));
 };
 // Les gardiens ne sont pas dans les stats d'équipe d'ESPN : on prend ceux de toute la ligue.
-const goalies = () => once('gardiens', 36e5, async () => new Map(await disk.use('nhl-gardiens', 36e5, async () => table(await getJSON(`${E.V3}/statistics/byathlete?limit=110&isqualified=false&sort=defensive.saves:desc`)).filter((x) => x.athlete.position?.abbreviation === 'G').map(({ athlete, v }) => {
+const goalies = () => once('gardiens', 36e5, async () => new Map(await disk.use('nhl-gardiens', 36e5, async () => table(await getJSON(`${E.V3}/statistics/byathlete?limit=110&isqualified=false${E.REG}&sort=defensive.saves:desc`)).filter((x) => x.athlete.position?.abbreviation === 'G').map(({ athlete, v }) => {
   const n = Number(v.games) || 1;
   return [athlete.id, { n, sv: v.saves / n, sa: v.shotsAgainst / n, ga: v.goalsAgainst / n, pct: (100 * v.saves) / (v.shotsAgainst || 1) }];
 }))));
@@ -456,6 +456,7 @@ return {
   win,
   preview: (g) => (g.line ? `${dec(expected(g).total)} buts attendus` : null),
   periods: { count: 3, title: 'Score par tiers-temps', extra: (i, r) => (i && !r.po ? 'TAB' : `P${i ? i + 1 : ''}`) },
+  contest: { sog: 1, pts: 1.18 },
   duels: [['pts', 'Points'], ['sog', 'Tirs'], ['sv', 'Arrêts']],
   versus: [['sog', 'Tirs cadrés', ''], ['pp', 'Buts en supériorité', ''], ['pps', 'Supériorités obtenues', ''], ['fo', 'Mises au jeu gagnées', '%'], ['hits', 'Mises en échec', ''], ['blk', 'Tirs bloqués', ''], ['gv', 'Palets perdus', '', true], ['pim', 'Minutes de pénalité', '', true]],
   story,

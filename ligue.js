@@ -13,6 +13,8 @@ const ATHLETES = `${V3}/athletes`;
 const SITE = `https://site.api.espn.com/apis/site/v2/sports/${base.path}`;
 const now = new Date();
 const CURRENT = now >= new Date(now.getFullYear(), ...base.opens) ? now.getFullYear() + 1 : now.getFullYear(); // 2027 = saison 2026-27
+// À partir d'avril, ESPN répond par défaut avec les seuls playoffs : les moyennes et la force des équipes restent celles de la saison.
+const LATE = now.getMonth() >= 3 && now < new Date(now.getFullYear(), ...base.opens), REG = LATE ? `&season=${CURRENT}&seasontype=2` : '';
 const FIRST = 1994; // ESPN n'a pas le match par match avant 1993-94
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
@@ -227,17 +229,17 @@ const ahead = () => { const g = nextOff() && soon()?.[0]; return Boolean(g) && n
 
 async function loadTops(k) {
   const [group, name] = C.tops[k];
-  const [data, inks] = await Promise.all([getJSON(`${V3}/statistics/byathlete?isqualified=true&limit=12&sort=${group}.${name}:desc`), C.inks?.().catch(() => null)]); // sans les couleurs, un gris fait l'affaire
+  const [data, inks] = await Promise.all([getJSON(`${V3}/statistics/byathlete?isqualified=true&limit=12${REG}&sort=${group}.${name}:desc`), C.inks?.().catch(() => null)]); // sans les couleurs, un gris fait l'affaire
   const read = ({ categories }, g, n) => Number(categories.find((c) => c.name === g).totals[data.categories.find((c) => c.name === g).names.indexOf(n)]);
   return data.athletes.map((row) => {
     const a = row.athlete, t = a.teams?.[0];
-    return { id: a.id, name: a.displayName, color: inks?.[a.teamId] || teamInk(t), photo: face(a.id), team: t?.displayName || a.teamName || '', value: read(row, group, name), games: read(row, 'general', 'games') };
+    return { id: a.id, name: a.displayName, color: inks?.[a.teamId] || teamInk(t), photo: face(a.id), team: t?.displayName || a.teamName || '', value: read(row, group, name) };
   });
 }
 
 // L'effectif d'une équipe, des joueurs les plus importants aux autres.
 async function loadTeam(team) {
-  const [roster, stats, more] = await Promise.allSettled([getJSON(`${SITE}/teams/${team.id}/roster`), getJSON(`${SITE}/teams/${team.id}/athletes/statistics`), C.means?.()]);
+  const [roster, stats, more] = await Promise.allSettled([getJSON(`${SITE}/teams/${team.id}/roster`), getJSON(`${SITE}/teams/${team.id}/athletes/statistics?${REG.slice(1)}`), C.means?.()]);
   if (roster.status === 'rejected') throw roster.reason;
   const means = new Map(more.value || []);
   for (const l of stats.value?.results?.[0]?.leaders || []) {
@@ -279,12 +281,18 @@ function once(name, ttl, load) {
   return p;
 }
 // Toutes les équipes : ce qu'elles font (own) et ce que leurs adversaires font contre elles (opp).
-const allTeams = () => once('ligue', 36e5, () => disk.use(`${key}-ligue`, 36e5, () => getJSON(`${V3}/statistics/byteam?limit=${SIZE}`).then(C.teams)));
+const allTeams = () => once('ligue', 36e5, () => disk.use(`${key}-ligue`, 36e5, () => getJSON(`${V3}/statistics/byteam?limit=${SIZE}${REG}`).then(C.teams)));
 const leagueMean = (teams, side, k) => { const all = Object.values(teams); return total(all.map((t) => t[side][k])) / all.length; };
 // 1 = la plus grande valeur de la ligue.
 const rankOf = (teams, id, side, k) => 1 + Object.values(teams).filter((t) => t[side][k] > teams[id][side][k]).length;
 
-const schedule = (id) => once(`calendrier-${id}`, 6e5, () => getJSON(`${SITE}/teams/${id}/schedule?season=${CURRENT}`));
+// Saison régulière, et en fin d'année le play-in et les playoffs à la suite.
+const schedule = (id) => once(`calendrier-${id}`, 6e5, async () => {
+  const get = (more) => getJSON(`${SITE}/teams/${id}/schedule?season=${CURRENT}${more}`);
+  if (!LATE) return get('');
+  const [all, ...rest] = await Promise.all([get('&seasontype=2'), ...[5, 3].map((t) => get(`&seasontype=${t}`).catch(() => null))]);
+  return { ...all, events: [...(all.events || []), ...rest.flatMap((x) => x?.events || [])] };
+});
 async function loadResults(team, until) {
   const data = await schedule(team.id);
   return data.events.filter((e) => e.competitions[0].status.type.completed && new Date(e.date) < until).map((e) => {
@@ -348,6 +356,7 @@ const legOf = (g, p, k, n, dir, c) => ({
 /* Lien entre deux paris d'un même match, de −1 à 1. Chaque pari est placé sur deux axes indépendants : l'écart au score et le total.
    Mesuré sur la saison en cours, puis vérifié sur des matchs qui n'avaient pas servi à la mesure. */
 const axes = (l) => {
+  if (l.t === 'd') return l.side == null ? [0, 0] : [(l.side ? 1 : -1) * Math.SQRT2 * (C.pull[l.k]?.[0] || 0), 0]; // duel entre adversaires : lié à l'écart au score, pas au total
   if (l.t === 'w') return [l.who === 'home' ? 1 : -1, 0];
   if (l.t === 'g') return l.who === 'both' ? [0, 1] : [l.who === 'home' ? C.split[0] : -C.split[0], C.split[1]];
   const [gap, total] = C.pull[l.k] || [0, 0];
@@ -542,6 +551,40 @@ function movesCard(g, m, open) {
   return all.length > 0 && h('section', { class: 'card stack' }, h('h2', null, 'Au-dessus ou en dessous d\'habitude'), h('div', { class: 'picks' }, all.map((l) => moveLine(l, open))), h('p', { class: 'note' }, C.moveNote));
 }
 
+/* Duel de joueurs : lequel en fera le plus ? Les chances de chaque valeur de l'un, croisées avec celles de l'autre, sans rien régler.
+   Rejoué sur la saison : 46 880 duels NBA (65 % annoncé, 64 % réel ; 75 pour 74 ; 88 pour 89) et 11 564 sur les tirs NHL (54 pour 53 ; 63 pour 64).
+   C.contest : les stats proposées, et de combien l'égalité est plus fréquente entre coéquipiers (au hockey, deux points sur le même but). */
+const table = (f) => Array.from({ length: 131 }, (_, n) => (n > 129 ? 0 : n ? C.chance(f, n) : 1));
+function contestOf(g, m, a, b, k) {
+  const [x, y] = [a, b].map((p) => table(C.forecast(g, m, p, k)));
+  let win = 0, tie = 0;
+  for (let n = 0; n < 130; n += 1) { const at = x[n] - x[n + 1]; win += at * (1 - y[n]); tie += at * (y[n] - y[n + 1]); }
+  const even = Math.min(0.9, tie * (a.side === b.side ? C.contest[k] : 1)), rest = (1 - even) / (1 - tie);
+  return { win: win * rest, tie: even, lose: (1 - win - tie) * rest };
+}
+const contestLeg = (g, a, b, k, p) => ({ t: 'd', s: key, id: a.id, id2: b.id, name: `${tail(a.name)} devant ${tail(b.name)}`, color: a.color, gid: g.id, date: Number(g.date), match: matchName(g), k, n: 1, dir: 'over', p, ...(a.side !== b.side && { side: a.side }) });
+function contestCard(g, m) {
+  if (g.state !== 'pre' || !C.contest) return null;
+  const k = C.contest[choice.vs] ? choice.vs : Object.keys(C.contest)[0];
+  const list = m.players.filter((p) => p.kind !== 'G' && C.regular(p) && !absent(p)).map((p) => ({ p, mean: C.forecast(g, m, p, k).mean })).sort((x, y) => y.mean - x.mean).map((x) => x.p);
+  if (list.length < 2) return null;
+  const known = (id) => list.find((p) => p.id === id), a = known(choice.vsA) || list.find((p) => p.side === 0 && p.id !== choice.vsB) || list.find((p) => p.id !== choice.vsB);
+  const b = (known(choice.vsB) !== a && known(choice.vsB)) || list.find((p) => p.side !== a.side) || list.find((p) => p !== a), odds = contestOf(g, m, a, b, k);
+  const set = (one, two) => { Object.assign(choice, { vsA: one, vsB: two }); redraw(); };
+  const menu = (me, name, onpick) => h('select', { class: 'soft', 'data-k': name, 'aria-label': 'Joueur du duel', onchange: (e) => onpick(e.target.value) },
+    [g.away, g.home].map((t, side) => h('optgroup', { label: t.name }, list.filter((p) => p.side === side).map((p) => h('option', { value: p.id, selected: p === me }, p.name)))));
+  const side = (one, two, p) => {
+    const leg = contestLeg(g, one, two, k, p);
+    return h('button', { type: 'button', 'data-k': `vs-${one === a ? 'a' : 'b'}`, 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${one.name} devant ${two.name}, ${percent(p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
+      avatar({ ...one, photo: face(one.id) }), h('span', null, tail(one.name)), h('b', { class: 'num' }, percent(p)), h('small', { class: 'num' }, `cote ${cote(p)}`));
+  };
+  return h('section', { class: 'card stack' }, h('h2', null, 'Duel de joueurs'),
+    h('div', { class: 'scrollx', role: 'group', 'aria-label': 'Stat du duel', 'data-rail': 'vs' }, Object.keys(C.contest).map((x) => h('button', { type: 'button', class: 'chip', 'data-k': `vs-${x}`, 'aria-pressed': String(x === k), onclick: pick('vs', x) }, C.stats[x].chip))),
+    h('div', { class: 'two' }, menu(a, 'vs-one', (id) => set(id, id === b.id ? a.id : b.id)), menu(b, 'vs-two', (id) => set(id === a.id ? b.id : a.id, id))),
+    h('div', { class: 'winner' }, side(a, b, odds.win), side(b, a, odds.lose)),
+    h('p', { class: 'note' }, `Qui en fera le plus ? Égalité : ${percent(odds.tie)}, comptée ici comme perdue. Si ton bookmaker la rembourse, les cotes justes sont ${cote(odds.win / (1 - odds.tie))} et ${cote(odds.lose / (1 - odds.tie))}.`));
+}
+
 // Ce que l'équipe d'en face laisse faire plus, ou moins, que les autres.
 function profilesCard(g, m, open) {
   const block = (us, foe, side) => {
@@ -575,7 +618,7 @@ function analysis(g, open) {
   if (!m) return [box.error ? h('p', { class: 'empty' }, 'L\'analyse n\'a pas pu être chargée, réessaie dans un instant.') : [230, 380, 300].map((px) => h('div', { class: 'ghost', style: `height:${px}px` }))];
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
-    issueCard(g, m, results), totalCard(g, m, results), mixCard(g, box, results, open), ...C.lineup(g, m), oversCard(g, m, open), linesCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
+    issueCard(g, m, results), totalCard(g, m, results), mixCard(g, box, results, open), ...C.lineup(g, m), oversCard(g, m, open), linesCard(g, m, open), movesCard(g, m, open), contestCard(g, m), profilesCard(g, m, open), duelCard(g, m, results),
     h('p', { class: 'note' }, C.method),
   ].filter(Boolean);
 }
@@ -695,7 +738,7 @@ function people(team, open) {
 function openGame(from, back = null, keep = false) {
   const fresh = () => { day(); return findGame(from.id) || from; };
   shownTab = back?.tab || (began(fresh()) ? 'match' : 'analyse');
-  if (!back) Object.assign(choice, { total: 'both', kind: 'all', shown: 0, lines: false, side: '', now: 'both', mix: 0 });
+  if (!back) Object.assign(choice, { total: 'both', kind: 'all', shown: 0, lines: false, side: '', now: 'both', mix: 0, vsA: '', vsB: '' });
   const open = opener((top) => openGame(from, { tab: shownTab, top }));
   openSheet(matchName(from), () => {
     const g = fresh(), box = began(g) ? watch(g.id) : {}, r = box.value?.state === 'pre' ? null : box.value; // le score arrive parfois avant les stats
@@ -972,7 +1015,7 @@ const plays = (g, p) => g.home.id === p.team || g.away.id === p.team;
 // Les colonnes communes à tous les tableaux de matchs, puis celles de la ligue.
 const columns = (list) => [['Date', (g) => usDay(g.date), true], ['Adversaire', (g) => `${g.home ? 'vs' : '@'} ${g.opp}`, true], ['Score', (g) => `${letter(g)} ${g.score}`, true], ...list];
 
-const C = setup({ V3, CURRENT, total, several, the, big, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
+const C = setup({ V3, CURRENT, REG, total, several, the, big, once, leagueMean, solve, teamInk, absent, announced, flips, whoCard, boxPerson, columns, SITE, letter, fair, book });
 const T = teamPages({ key, label: base.label, path: base.path, C, book, nth, schedule, gameFrom, findGame, teamBadge, opener, openGame, people });
 
 SPORTS[key] = {
@@ -1050,12 +1093,17 @@ SPORTS[key] = {
   // Recalcule un pari du ticket avec les dernières infos ; null si on ne peut pas (encore).
   refresh(leg, load) {
     const g = (day(), findGame(leg.gid));
+    const known = () => g?.state === 'pre' && (load ? match(g) : stock.get(`${key}-match-${g.id}`))?.value;
+    if (leg.t === 'd') {
+      const m = known(), [a, b] = [leg.id, leg.id2].map((id) => m && m.players.find((x) => x.id === id)), out = a && b && [a, b].find(absent);
+      return a && b ? { ...leg, p: contestOf(g, m, a, b, leg.k).win, gone: out && `${tail(out.name)} : ${goneText(out).toLowerCase()}` } : null;
+    }
     if (leg.t !== 'p') { // vainqueur, handicap, total : d'après les cotes du moment
       if (g?.state !== 'pre' || !g.line || (leg.t === 'w' && !g.win)) return null;
       const e = C.total.expected(g, null);
       return { ...leg, p: leg.t === 'w' ? lead(e, g, leg.who, leg.n) : leg.dir === 'over' ? C.total.over(e, leg.who, leg.n) : 1 - C.total.over(e, leg.who, leg.n + 1) };
     }
-    const m = g && g.state === 'pre' && (load ? match(g) : stock.get(`${key}-match-${g.id}`))?.value, p = m && m.players.find((x) => x.id === leg.id);
+    const m = known(), p = m && m.players.find((x) => x.id === leg.id);
     return p ? { ...legFor(g, m, p, { stat: leg.k, n: leg.n, dir: leg.dir }), gone: absent(p) && goneText(p) } : null;
   },
   watch,

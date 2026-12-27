@@ -602,6 +602,7 @@ const NEWS = [
   ['nba', 'Seuil à la taille du joueur', 'Un joueur s\'ouvre sur le palier qu\'il passe souvent. Dans la recherche, essaie « McDavid tirs » ou « Curry 3pts ».'],
   ['nba', 'Contre les meilleures défenses', 'Fiche d\'un joueur NBA ou NHL, dans Comparer : ses stats contre les 10 meilleures défenses, les moyennes et les 10 moins bonnes. Pour un gardien, contre les attaques.'],
   ['nba', 'Qui passe sa ligne ?', 'Le jour d\'un match NBA ou NHL, dans l\'analyse : la ligne du bookmaker pour chaque joueur, et ses 10 derniers matchs en pastilles.'],
+  ['nba', 'Duel de joueurs', 'Dans l\'analyse d\'un match NBA ou NHL : choisis deux joueurs, et vois lequel a le plus de chances d\'en faire plus.'],
   ['nba', 'Sans un coéquipier', 'Sur la fiche d\'un joueur NBA ou NHL, dans Comparer : ses stats quand une star de son équipe est absente.'],
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
   ['paris', 'Partager un pari', 'Depuis ton ticket ou un pari enregistré : le lien rouvre le même ticket.'],
@@ -1194,7 +1195,7 @@ sheet.addEventListener('close', () => { if (!sheet.open) { sheetView = null; she
 $('sheet-body').addEventListener('scroll', (e) => { sheet.classList.toggle('scrolled', e.target.scrollTop > 110); spy(); }, { passive: true });
 
 /* Longue fiche : une barre qui reste en haut mène droit à chaque partie, et dit où on en est. */
-const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Qui passe sa ligne ?': 'Lignes', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
+const SHORT = { 'Qui va gagner ?': 'Vainqueur', 'Points du match': 'Points', 'Buts du match': 'Buts', 'Combiné du match': 'Combiné', 'Qui joue ?': 'Absents', 'Over les plus probables': 'Over', 'Qui passe sa ligne ?': 'Lignes', 'Duel de joueurs': 'Duel', 'Au-dessus ou en dessous d\'habitude': 'En hausse',
   'Profils qui devraient ressortir': 'Profils', 'Paris les plus probables': 'Paris', 'Paris proposés avant le match': 'Proposés', 'Le match attendu': 'Attendu', 'Les meilleurs pour l\'instant': 'Meilleurs', 'Les meilleurs': 'Meilleurs', 'Mes paris sur ce match': 'Mes paris', 'Chances en direct': 'Chances', 'Paris proposés par le site': 'Proposés', 'Score par quart-temps': 'Score', 'Score par tiers-temps': 'Score' };
 let spot = '', aim = ''; // la partie affichée, celle qu'on vient de toucher
 for (const how of ['pointerdown', 'wheel']) $('sheet-body').addEventListener(how, () => { aim = ''; }, { passive: true });
