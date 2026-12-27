@@ -520,5 +520,5 @@ const PARIS = (() => {
     return x.live ? h('span', { class: 'f-live' }, mark(x.ok === true ? 'true' : x.ok === false ? 'false' : '', fixed(leg) ? (x.ok ? '✓' : '…') : String(x.v ?? '–')), run(leg, x)) : null;
   };
 
-  return { has, toggle, edge, fill, row, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
+  return { has, toggle, edge, fill, row, chance: together, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
 })();

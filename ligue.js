@@ -432,16 +432,16 @@ function totalCard(g, m, results) {
 /* Vainqueur et handicap. n = l'écart minimum pour que le pari passe : 1 = victoire, 5 = handicap −4,5, −4 = handicap +4,5.
    C.margin(e, g, n) = chance que l'équipe à domicile finisse avec au moins n d'avance. */
 const lead = (e, g, who, n) => (who === 'home' ? C.margin(e, g, n) : 1 - C.margin(e, g, 1 - n));
+const winLeg = (e, g, side, n) => ({ t: 'w', s: key, who: side, name: g[side].name, color: g[side].color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir: 'over', p: lead(e, g, side, n) });
 function issueCard(g, m, results) {
   const e = C.total.expected(g, m.league, results), home = lead(e, g, 'home', 1), who = choice.side || (home >= 0.5 ? 'home' : 'away');
-  const legFrom = (side, n) => ({ t: 'w', s: key, who: side, name: g[side].name, color: g[side].color, gid: g.id, date: Number(g.date), match: matchName(g), n, dir: 'over', p: lead(e, g, side, n) });
   const winner = (side) => {
-    const leg = legFrom(side, 1);
+    const leg = winLeg(e, g, side, 1);
     return h('button', { type: 'button', 'data-k': `w-${side}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `Victoire ${g[side].name}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
       teamBadge(g[side].abbr), h('span', null, g[side].name), h('b', { class: 'num' }, percent(leg.p)), h('small', { class: 'num' }, `cote ${cote(leg.p)}`));
   };
   const rung = (n) => {
-    const leg = legFrom(who, n), sign = PARIS.edge(n);
+    const leg = winLeg(e, g, who, n), sign = PARIS.edge(n);
     return h('button', { type: 'button', class: 'rung', 'data-k': `w-${who}-${n}`, disabled: g.state !== 'pre', 'aria-pressed': String(PARIS.has(leg)), 'aria-label': `${g[who].name}, handicap ${sign}, ${percent(leg.p)}, ajouter au ticket`, onclick: () => PARIS.toggle(leg) },
       h('b', { class: 'num' }, sign), h('small', null, percent(leg.p)), track(leg.p * 100));
   };
@@ -523,7 +523,7 @@ function analysis(g, open) {
   if (!m) return [box.error ? h('p', { class: 'empty' }, 'L\'analyse n\'a pas pu être chargée, réessaie dans un instant.') : [230, 380, 300].map((px) => h('div', { class: 'ghost', style: `height:${px}px` }))];
   return [
     g.state !== 'pre' && h('p', { class: 'note' }, 'Analyse d\'avant-match, elle ne suit pas le score.'),
-    issueCard(g, m, results), totalCard(g, m, results), ...C.lineup(g, m), oversCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
+    issueCard(g, m, results), totalCard(g, m, results), mixCard(g, box, results, open), ...C.lineup(g, m), oversCard(g, m, open), movesCard(g, m, open), profilesCard(g, m, open), duelCard(g, m, results),
     h('p', { class: 'note' }, C.method),
   ].filter(Boolean);
 }
@@ -709,9 +709,39 @@ function openMoves(top = 0) {
 // Des paris de matchs différents, donc indépendants, dont les chances réunies donnent la cote visée.
 // Peu de paris : chacun coûte la marge du bookmaker. À chance égale, d'abord ceux que le joueur réussit le plus souvent.
 const COMBOS = { 2: 2, 3: 3, 5: 4 };
+const solid = (l) => (l.t === 'w' ? 1 : (l.hits + 3) / (l.played + 6)); // + 3 et + 6 : dix matchs pèsent moins que trente
+// Combinés sur un seul match : la victoire du favori quand elle a le bon risque, et les joueurs les plus réguliers. Quatre idées au plus, bien différentes.
+function mixesOf(list, win, odds) {
+  const n = COMBOS[odds], want = odds ** (-1 / n), seen = new Set(), all = [], out = [];
+  const near = list.filter((l) => typeof l.level === 'number' && !l.out && Math.abs(l.p - want) < 0.08).sort((a, b) => solid(b) - solid(a)).filter((l) => !seen.has(l.id) && seen.add(l.id)).slice(0, 9);
+  if (win && Math.abs(win.p - want) < 0.12) near.unshift(win);
+  const grow = (from, set) => { if (set.length === n) all.push(set); else for (let i = from; i < near.length; i += 1) grow(i + 1, [...set, near[i]]); };
+  grow(0, []);
+  const worth = (set) => total(set.map(solid));
+  for (const set of all.sort((a, b) => worth(b) - worth(a))) {
+    const flat = odds * set.reduce((a, l) => a * l.p, 1);
+    if (flat < 0.65 || flat > 1.12 || out.some((x) => x.set.filter((l) => set.includes(l)).length > n - 2)) continue;
+    const p = PARIS.chance(set);
+    if (p * odds > 0.93 && p * odds < 1.1 && out.push({ set, p }) === 4) break;
+  }
+  return out;
+}
+const mixes = new WeakMap(); // une liste de paris = un état du match : inutile de rechercher à chaque affichage
+function mixCard(g, box, results, open) {
+  if (g.state !== 'pre' || g.date < Date.now()) return null;
+  const list = picksNow(g, box), e = C.total.expected(g, box.value.league, results), odds = choice.odds || 2, known = mixes.get(list) || mixes.set(list, {}).get(list);
+  const fav = g.win && winLeg(e, g, g.win >= 0.5 ? 'home' : 'away', 1), found = (known[odds] ||= mixesOf(list, fav, odds)), idea = found[(choice.mix || 0) % (found.length || 1)];
+  return h('section', { class: 'card stack' }, h('h2', null, 'Combiné du match'), seg('Cote visée', Object.keys(COMBOS).map((x) => [Number(x), `Cote ${x}`]), odds, (v) => { Object.assign(choice, { odds: v, mix: 0 }); redraw(); }),
+    ...(!idea ? [h('p', { class: 'note' }, 'Pas assez de paris réguliers dans ce match pour viser cette cote.')] : [
+      h('div', { class: 'picks' }, idea.set.map((l) => (l.t === 'w' ? PARIS.row(l, 'Favori des bookmakers', () => PARIS.toggle(l)) : pickLine(l, open, [`${l.hits}/${l.played} cette saison`])))),
+      h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance que tout passe'), h('dd', { class: 'num' }, percent(idea.p))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, cote(idea.p)))),
+      h('button', { type: 'button', class: 'primary', 'data-k': 'mix-fill', onclick: () => PARIS.fill(idea.set) }, 'Mettre dans mon ticket'),
+      found.length > 1 && h('button', { type: 'button', class: 'link', 'data-k': 'mix-next', onclick: () => { choice.mix = (choice.mix || 0) + 1; redraw(); } }, 'Une autre idée'),
+      h('p', { class: 'note' }, `La chance tient compte du lien entre les paris. ${C.mixNote}`)]));
+}
 function comboOf(list, odds, turn = 0) {
   const n = COMBOS[odds], want = odds ** (-1 / n), out = [];
-  const near = list.filter((l) => typeof l.level === 'number' && !l.out && Math.abs(l.p - want) < 0.05).sort((a, b) => (b.hits + 3) / (b.played + 6) - (a.hits + 3) / (a.played + 6)); // + 3 et + 6 : dix matchs pèsent moins que trente
+  const near = list.filter((l) => typeof l.level === 'number' && !l.out && Math.abs(l.p - want) < 0.05).sort((a, b) => solid(b) - solid(a));
   const from = near.length ? (turn * n) % near.length : 0;
   for (const l of [...near.slice(from), ...near.slice(0, from)]) if (out.length < n && !out.some((x) => x.gid === l.gid)) out.push(l);
   return out.length === n ? out : null;
