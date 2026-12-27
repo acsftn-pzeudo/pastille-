@@ -46,13 +46,13 @@ function row(text) {
 }
 
 const PERIODS = ['1er tiers', '2e tiers', '3e tiers'];
-const periodName = (n, po) => PERIODS[n - 1] || (n > 4 && !po ? 'Tirs au but' : 'Prolongation');
+const periodName = (n, po) => PERIODS[n - 1] || (n < 5 ? 'Prolongation' : po ? `${n - 3}e prolongation` : 'Tirs au but');
 // En direct, ESPN donne le chrono dans l'état du match ; terminé, seulement la façon dont il a fini.
-function clock({ type, period, displayClock }) {
-  if (type.state === 'post') return { OT: 'Terminé, prol.', SO: 'Terminé, t.a.b.' }[type.altDetail] || 'Terminé';
+function clock({ type, period, displayClock }, po) {
+  if (type.state === 'post') return /OT$/.test(type.altDetail || '') ? 'Terminé, prol.' : type.altDetail === 'SO' ? 'Terminé, t.a.b.' : 'Terminé';
   if (type.state !== 'in' || !period) return '';
-  const name = periodName(period);
-  return type.name === 'STATUS_END_PERIOD' ? `Fin ${name.toLowerCase()}` : `${name}${period < 5 && displayClock && displayClock !== '0:00' ? ` ${displayClock}` : ''}`;
+  const name = periodName(period, po);
+  return type.name === 'STATUS_END_PERIOD' ? `Fin ${name.toLowerCase()}` : `${name}${(period < 5 || po) && displayClock && displayClock !== '0:00' ? ` ${displayClock}` : ''}`;
 }
 
 function more(comp, odds) {
@@ -290,7 +290,7 @@ function read(data, r, sides, status) {
     const v = Object.fromEntries((t.statistics || []).map((x) => [x.name, Number(x.displayValue)])), n = (k) => v[k] || 0;
     return [t.homeAway, { sog: n('shotsTotal'), pp: n('powerPlayGoals'), pps: n('powerPlayOpportunities'), fo: Math.round(n('faceoffPercent')), hits: n('hits'), blk: n('blockedShots'), pim: n('penaltyMinutes'), gv: n('giveaways') }];
   }));
-  const note = r.note || (r.state === 'in' && end ? clock({ ...status, period: end.period.number, displayClock: '' }) : '');
+  const note = r.note || (r.state === 'in' && end ? clock({ ...status, period: end.period.number, displayClock: '' }, po) : '');
   return { at, po, players, goals: list, teams: { ...r.teams, ...both }, note };
 }
 // Les buts, l'un après l'autre.

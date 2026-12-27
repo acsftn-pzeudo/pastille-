@@ -154,7 +154,7 @@ const teamInk = (team) => {
 };
 
 // Où en est le match, en court.
-const clockNote = (status) => ({ STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé', STATUS_SUSPENDED: 'Interrompu' }[status.type.name] || C.clock(status));
+const clockNote = (status, season) => ({ STATUS_POSTPONED: 'Reporté', STATUS_CANCELED: 'Annulé', STATUS_SUSPENDED: 'Interrompu' }[status.type.name] || C.clock(status, season?.type === 3)); // 3 : playoffs
 
 // La journée suit l'heure de New York et change à 4 h là-bas (10 h à Paris), une fois les matchs de la nuit finis.
 const NEW_YORK = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -188,7 +188,7 @@ const sideOf = (e, where, ink) => {
 function gameFrom(e, teams) {
   const { status } = e.competitions[0], side = (where) => sideOf(e, where, (t) => teams.find((x) => x.id === t.id)?.color || '2a313c');
   if (!status || e.competitions[0].competitors.length < 2) return null;
-  return { id: e.id, date: new Date(e.date), state: status.type.state, done: Boolean(status.type.completed), home: side('home'), away: side('away'), line: null, spread: 0, note: clockNote(status) || (status.type.state === 'post' ? 'Terminé' : ''), ...quote(e.id) };
+  return { id: e.id, date: new Date(e.date), state: status.type.state, done: Boolean(status.type.completed), home: side('home'), away: side('away'), line: null, spread: 0, note: clockNote(status, e.seasonType) || (status.type.state === 'post' ? 'Terminé' : ''), ...quote(e.id) };
 }
 const loadDay = async (code = dayCode()) => (await disk.last(`${key}-programme-${code}`, () => readDay(code))).map((g) => ({ ...g, date: new Date(g.date) }));
 async function readDay(code) {
@@ -198,7 +198,7 @@ async function readDay(code) {
     const odds = e.competitions[0].odds?.find((o) => o?.overUnder);
     const g = {
       id: e.id, date: new Date(e.date), state: e.status.type.state, home: side('home'), away: side('away'), line: odds?.overUnder || null, spread: odds?.spread || 0,
-      note: clockNote(e.status) || (e.status.type.state === 'post' ? 'Terminé' : ''), ...C.more?.(e.competitions[0], odds),
+      note: clockNote(e.status, e.season) || (e.status.type.state === 'post' ? 'Terminé' : ''), ...C.more?.(e.competitions[0], odds),
     };
     const { line, spread, win = null, over = null } = g;
     return Object.assign(g, quote(e.id, g.state === 'pre' && { line, spread, win, over }));
@@ -233,7 +233,7 @@ async function loadTops(k) {
   const read = ({ categories }, g, n) => Number(categories.find((c) => c.name === g).totals[data.categories.find((c) => c.name === g).names.indexOf(n)]);
   return data.athletes.map((row) => {
     const a = row.athlete, t = a.teams?.[0];
-    return { id: a.id, name: a.displayName, color: inks?.[a.teamId] || teamInk(t), photo: face(a.id), team: t?.displayName || a.teamName || '', value: read(row, group, name) };
+    return { id: a.id, name: a.displayName, color: inks?.[a.teamId] || teamInk(t), photo: face(a.id), team: t?.displayName || a.teamName || '', value: read(row, group, name), games: read(row, 'general', 'games') };
   });
 }
 
@@ -922,7 +922,7 @@ async function loadResult(gid) {
   const score = (where) => Math.max(Number(rival(where)?.score) || 0, total(lines(where).map((x) => Number(x) || 0))); // le total arrive parfois après le détail
   const off = /POSTPONED|CANCELED|SUSPENDED/.test(type.name);
   const r = {
-    state: off ? 'off' : type.completed ? 'post' : type.state === 'post' ? 'off' : type.state, note: clockNote(c.status),
+    state: off ? 'off' : type.completed ? 'post' : type.state === 'post' ? 'off' : type.state, note: clockNote(c.status, data.header.season),
     home: score('home'), away: score('away'), lines: { home: lines('home'), away: lines('away') }, teams: { home: {}, away: {} },
   };
   // Appli ouverte après le coup d'envoi : la feuille du match a encore les cotes d'avant-match.
