@@ -442,6 +442,7 @@ option { color: var(--ink); background: var(--card); }
 .cmp .track, .c-more { grid-column: 1 / -1; }
 .c-more { color: var(--ink-2); font-size: 13px; }
 .c-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.next-up { color: var(--tint); font-weight: 500; }
 .c-hits { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
 .cmp b { text-align: right; font-size: 18px; }
 .cmp:active, .cmp[aria-pressed="true"] { background: var(--fill); }

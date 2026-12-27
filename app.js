@@ -891,7 +891,9 @@ function splitsView() {
     const list = pool(f.key);
     return { key: f.key, label: f.label, rows: f.options.slice(1).map(([v, t]) => [v, t, list.filter((g) => f.test(g, v))]) };
   });
-  const met = new Map(), nx = sport().next?.(S.player)?.opp;
+  const met = new Map(), soon = sport().next?.(S.player), nx = soon?.opp, last = S.recent.at(-1);
+  // Ce que sera le prochain match : la ligne qui lui ressemble porte une étiquette.
+  const like = soon && { venue: soon.home ? 'home' : 'away', opp: nx, rest: last && soon.date - last.date < 36 * 36e5 ? 'no' : 'yes' };
   for (const g of pool('opp')) { if (!met.has(g.opp)) met.set(g.opp, [g.opp, g.oppName, []]); met.get(g.opp)[2].push(g); }
   groups.push({ key: 'opp', label: 'Adversaire', rows: [...met.values()].sort((a, b) => (b[0] === nx) - (a[0] === nx) || b[2].length - a[2].length).slice(0, 6) });
   const useful = groups.map((g) => ({ ...g, rows: g.rows.filter(([, , l]) => l.length) })).filter((g) => g.rows.length > 1);
@@ -907,7 +909,7 @@ function splitsView() {
     h('div', { class: 'rows' }, now.rows.map(([v, t, l, x]) => {
       const hits = l.filter(passes).length, rate = Math.round((hits / l.length) * 100), on = S.filters[now.key] === v;
       return h('button', { type: 'button', class: 'cmp', 'data-k': `cmp-${v}`, 'aria-pressed': String(on), onclick: update(() => { S.filters = { ...S.filters, [now.key]: on ? 'all' : v }; S.showAll = false; }) },
-        h('span', { class: 'c-name' }, t), h('span', { class: 'c-hits' }, `${hits}/${l.length}`), h('b', { class: 'num' }, `${rate} %`), x && h('small', { class: 'c-more' }, about(l, x)), track(rate));
+        h('span', { class: 'c-name' }, t), h('span', { class: 'c-hits' }, `${hits}/${l.length}`), h('b', { class: 'num' }, `${rate} %`), x ? h('small', { class: 'c-more' }, about(l, x)) : like?.[now.key] === v && h('small', { class: 'c-more next-up' }, now.key === 'opp' ? 'Prochain adversaire' : 'Comme au prochain match'), track(rate));
     })),
     now.rows.length > 0 && h('p', { class: 'note' }, alone ? 'Les matchs qu\'un coéquipier a manqués alors qu\'il était dans l\'équipe ; ceux qui sont absents en ce moment passent en premier. Touche une ligne pour ne garder que ces matchs.' : 'Touche une ligne pour ne garder que ces matchs.'));
 }
@@ -1335,6 +1337,15 @@ input.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown') { e.preventDefault(); highlight(picked + 1); }
   if (e.key === 'ArrowUp') { e.preventDefault(); highlight(picked < 0 ? -1 : picked - 1); }
   if (e.key === 'Enter') { e.preventDefault(); options[Math.max(0, picked)]?.run(); }
+});
+
+// Une pastille touchée au bord d'une rangée qui défile vient se montrer en entier, avec un bout de la suivante.
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest('.scrollx > button[aria-pressed]'), rail = chip?.parentElement;
+  if (rail) requestAnimationFrame(() => {
+    const a = chip.getBoundingClientRect(), b = rail.getBoundingClientRect(), by = Math.min(0, a.left - b.left - 48) || Math.max(0, a.right - b.right + 48);
+    if (by) rail.scrollBy({ left: by, behavior: calm.matches ? 'instant' : 'smooth' });
+  });
 });
 
 /* ---------- Démarrage ---------- */
