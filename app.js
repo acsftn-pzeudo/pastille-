@@ -541,7 +541,7 @@ function setSky() {
 const NEWS_AT = 1;
 const NEWS = [
   ['nba', 'Vainqueur et handicap', 'Ouvre un match NBA ou NHL : qui va gagner, et de combien.'],
-  ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste.'],
+  ['nba', 'Chances en direct', 'Pendant un match NBA ou NHL : total et handicap recalculés, avec la cote juste. Touche un palier pour enregistrer un pari pris en direct.'],
   ['nba', 'Combiné du match', 'Dans l\'analyse d\'un match NBA ou NHL : choisis la cote que tu vises.'],
   ['paris', 'Partager un pari', 'Depuis ton ticket ou un pari enregistré : le lien rouvre le même ticket.'],
   ['nba', 'En hausse ce soir', 'Les joueurs attendus loin de leur moyenne, et pourquoi.'],

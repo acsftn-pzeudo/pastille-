@@ -382,7 +382,6 @@ option { color: var(--ink); background: var(--card); }
 .rung[aria-pressed="true"] b { color: var(--tint); }
 .rung:active { background: var(--press); }
 .rung.still { width: 74px; padding: 9px 6px 10px; }
-.rung.still:active { background: var(--fill); }
 .rung.still small { font-size: 13px; }
 .rung.still .odd { font-size: 12px; opacity: .85; }
 /* Vainqueur : deux gros boutons côte à côte. */

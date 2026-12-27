@@ -151,12 +151,12 @@ const PARIS = (() => {
     h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', 'data-k': key, value, oninput: (e) => { oops = ''; $('sheet-body').querySelector('[role=alert]')?.remove(); oninput(e.target.value); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, ...more }));
 
   // Ce que vaut la cote proposée face à la chance estimée.
-  function verdict(c) {
+  function verdict(c, live) {
     const odds = number(typed.odds), stake = number(typed.stake), out = [];
     if (odds > 1 && stake > 0) out.push(h('p', { class: 'win' }, 'Si ça passe : ', h('b', { class: 'num' }, euro(odds * stake)), ` (${euro((odds - 1) * stake, true)})`));
     if (odds > 1 && c != null) {
       const edge = c * odds - 1, per = Math.round(Math.abs(edge) * 100);
-      if (edge > 0.03) out.push(h('p', { class: 'verdict v-ok' }, h('b', null, 'Bonne cote'), ` : au-dessus de la cote juste (${cote(c)}).`, edge > 0.2 && ' L\'écart est très grand : vérifie les blessures, le bookmaker sait peut-être quelque chose.'));
+      if (edge > 0.03) out.push(h('p', { class: 'verdict v-ok' }, h('b', null, 'Bonne cote'), ` : au-dessus de la cote juste (${cote(c)}).`, edge > 0.2 && (live ? ' L\'écart est très grand : le score affiché ici est sans doute en retard, vérifie-le.' : ' L\'écart est très grand : vérifie les blessures, le bookmaker sait peut-être quelque chose.')));
       else if (edge >= -0.03) out.push(h('p', { class: 'verdict' }, h('b', null, 'Cote correcte'), ` : à peu près la cote juste (${cote(c)}), sans avantage pour toi.`));
       else out.push(h('p', { class: 'verdict v-ko' }, h('b', null, 'Cote trop basse'), ` : il faudrait au moins ${cote(c)}. En la jouant souvent, tu perdrais environ ${per} € pour 100 € misés.`));
     }
@@ -361,7 +361,7 @@ const PARIS = (() => {
     const { going, p } = status(b) === 'open' ? chanceOfBet(b) : {};
     if (!going || !p || p === 1) return null;
     return h('div', { class: 'card stack' }, h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance en direct'), h('dd', { class: 'num' }, percent(p))), h('div', null, h('dt', null, 'Valeur du pari'), h('dd', { class: 'num' }, euro(b.stake * b.odds * p)))),
-      h('p', { class: 'note' }, `Si ton bookmaker propose un cash out, compare avec cette valeur (gain possible x chance). La chance tient compte du score, du temps restant et des stats déjà faites${b.p != null ? `, elle était de ${percent(b.p)} avant le match` : ''}.`));
+      h('p', { class: 'note' }, `Si ton bookmaker propose un cash out, compare avec cette valeur (gain possible x chance). La chance tient compte du score, du temps restant et des stats déjà faites${b.p != null ? `, elle était de ${percent(b.p)} ${b.live ? 'quand tu l\'as pris' : 'avant le match'}` : ''}.`));
   }
   function openBet(id) {
     const typedHere = {};
@@ -394,6 +394,26 @@ const PARIS = (() => {
           h('div', { class: 'two' }, field('Cote', 'm-odds', typed.odds, (v) => { typed.odds = v; again(); }, { placeholder: '1,85' }), field('Mise (€)', 'm-stake', typed.stake, (v) => { typed.stake = v; again(); }, { placeholder: '10' })),
           box, oops && oopsLine(), h('button', { type: 'button', class: 'primary', onclick: save }, 'Enregistrer'))];
     });
+  }
+
+  // Un pari pris pendant le match : la chance retenue est celle du moment, le résultat se règle tout seul à la fin.
+  function openLive(leg) {
+    oops = '';
+    Object.assign(typed, { odds: '', stake: '' });
+    openSheet('Pari en direct', () => {
+      const f = follow(leg), c = f.live && f.ok === undefined && f.p != null ? f.p : null;
+      if (c == null) return [h('div', { class: 'card b-detail' }, legLine(leg, true)), h('p', { class: 'empty' }, f.ok === undefined ? 'La chance en direct n\'est pas disponible pour l\'instant.' : 'Ce pari est déjà joué.')];
+      const box = h('div', { id: 'verdict', class: 'stack', 'data-solid': true }, verdict(c, true)), again = () => box.replaceChildren(...verdict(c, true));
+      const save = () => { const ok = check(false); if (!ok) { paintSheet(); return; } add({ ...ok, p: c, live: true, legs: [leg] }); Object.assign(typed, { odds: '', stake: '' }); closeDialogs(); render(); };
+      return [
+        h('div', { class: 'card b-detail' }, legLine(leg, true)),
+        h('div', { class: 'card stack' },
+          h('dl', { class: 'chances' }, h('div', null, h('dt', null, 'Chance en ce moment'), h('dd', { class: 'num', 'data-roll': '' }, percent(c))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, cote(c)))),
+          h('div', { class: 'two' }, field('Cote du bookmaker', 'l-odds', typed.odds, (v) => { typed.odds = v; again(); }, { placeholder: '1,85' }), field('Mise (€)', 'l-stake', typed.stake, (v) => { typed.stake = v; again(); }, { placeholder: '10' })),
+          box, oops && oopsLine(),
+          h('button', { type: 'button', class: 'primary', 'data-k': 'save', onclick: save }, 'Enregistrer dans Mes paris')),
+        h('p', { class: 'note' }, 'Le site ne place pas le pari chez un bookmaker, il le garde pour suivre ton résultat. Le direct a un peu de retard : vérifie le score avant de miser.')];
+    }, { kind: 'bet', keep: true });
   }
 
   /* ---------- Bilan ---------- */
@@ -494,7 +514,7 @@ const PARIS = (() => {
     const ok = b && typeof b === 'object' && /^\d+$/.test(b.id) && b.at > 0 && b.odds > 1 && b.stake > 0 && Array.isArray(b.legs) && b.legs.length && b.legs.length <= 30;
     if (!ok) return null;
     const list = b.legs.map(cleanLeg);
-    return list.includes(null) ? null : { id: b.id, at: b.at, odds: b.odds, stake: b.stake, p: Number.isFinite(b.p) ? b.p : null, force: DONE.includes(b.force) ? b.force : null, fixed: Boolean(b.fixed), legs: list };
+    return list.includes(null) ? null : { id: b.id, at: b.at, odds: b.odds, stake: b.stake, p: Number.isFinite(b.p) ? b.p : null, force: DONE.includes(b.force) ? b.force : null, fixed: Boolean(b.fixed), ...(b.live && { live: true }), legs: list };
   }
   function openBackup() {
     const send = async () => {
@@ -532,7 +552,8 @@ const PARIS = (() => {
       if ((!f.live && !f.done) || (f.done && (f.v == null || S.recent.some((g) => g.id === leg.gid)))) return null; // déjà dans la liste des matchs
       const score = f.v == null ? left(leg, f) : st.fixed && (!st.show || (f.live && f.line.text)) ? totals(f.line) : units(st, f.v);
       if (f.done) return h('div', { class: 'offer' }, mark(f.ok ? 'true' : 'false', st.fixed ? (f.ok ? '✓' : '✗') : String(f.v)), h('span', { class: 'txt' }, h('small', null, `Terminé ${o.text}`), h('b', null, `${score}, ${f.ok ? 'ça passe' : 'raté'}`)));
-      return h('div', { class: 'offer o-live' }, h('span', { class: 'txt' }, h('span', { class: 'line' }, h('small', { class: 'onair' }, `En direct ${o.text}`), f.p != null && h('b', { class: 'num b-now' }, percent(f.p))), h('b', null, score)), run(leg, f));
+      return h('div', { class: 'offer o-live' }, h('span', { class: 'txt' }, h('span', { class: 'line' }, h('small', { class: 'onair' }, `En direct ${o.text}`), f.p != null && h('b', { class: 'num b-now' }, percent(f.p))), h('b', null, score)), run(leg, f),
+        f.p != null && f.ok === undefined && h('button', { type: 'button', class: 'link', 'data-k': 'take', onclick: () => openLive({ ...Object.fromEntries(FIELDS.filter((x) => leg[x] != null && x !== 'u').map((x) => [x, leg[x]])) }) }, 'Enregistrer ce pari en direct'));
     }
     return h('div', { class: 'offer' }, h('span', { class: 'txt' }, h('small', null, o.text), h('b', null, o.gone ? o.gone : leg.p == null ? 'Pas d\'estimation pour ce pari' : `${percent(leg.p)} de chance, cote juste ${cote(leg.p)}`),
       o.line > 0 && !o.gone && h('button', { type: 'button', class: 'o-line', 'aria-label': `Ligne des bookmakers : ${dec(o.line)}. Régler le pari dessus`, onclick: () => { S.bet = { ...S.bet, dir: 'over' }; setN(Math.ceil(o.line)); } }, 'Ligne des bookmakers : ', h('b', { class: 'num' }, dec(o.line)))), !o.gone && addButton(leg));
@@ -544,5 +565,5 @@ const PARIS = (() => {
     return x.live ? h('span', { class: 'f-live' }, mark(x.ok === true ? 'true' : x.ok === false ? 'false' : '', fixed(leg) ? (x.ok ? '✓' : '…') : String(x.v ?? '–')), run(leg, x)) : null;
   };
 
-  return { has, toggle, edge, fill, receive, row, chance: together, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
+  return { has, toggle, edge, fill, openLive, receive, row, chance: together, paintBar, view, refresh, offer, now, on, progress, follow, legLine, hot: () => running().length };
 })();

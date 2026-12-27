@@ -572,12 +572,17 @@ function nowCard(g, r) {
     if (c < 0.97) list.push({ n, c });
   }
   const best = [0.85, 0.75, 0.65, 0.5, 0.35, 0.25, 0.15].map((t) => [...list].sort((a, b) => Math.abs(a.c - t) - Math.abs(b.c - t))[0]), shown = list.filter((x) => best.includes(x) || (!all && x.n === 1));
-  const rung = ({ n, c }) => { const p = under ? 1 - c : c; return h('div', { class: 'rung still', 'data-k': `now-${n}` }, h('b', { class: 'num' }, all ? (under ? `${n - 1}−` : `${n}+`) : n === 1 ? 'Victoire' : PARIS.edge(n)), h('small', null, percent(p)), h('small', { class: 'odd' }, `cote ${cote(p)}`)); };
+  const leg = (n) => {
+    if (!all) return winLeg(e, g, who, n);
+    const p = T.over(e, 'both', n);
+    return { t: 'g', s: key, who, name: `Total de ${T.word}`, color: g.home.color, gid: g.id, date: Number(g.date), match: matchName(g), n: under ? n - 1 : n, dir: under ? 'under' : 'over', p: under ? 1 - p : p };
+  };
+  const rung = ({ n, c }) => { const p = under ? 1 - c : c, name = all ? `${under ? n - 1 : n} ${T.word} ou ${under ? 'moins' : 'plus'}` : n === 1 ? 'victoire' : `handicap ${PARIS.edge(n)}`; return h('button', { type: 'button', class: 'rung still', 'data-k': `now-${n}`, 'aria-label': `${name}, ${percent(p)}, enregistrer ce pari en direct`, onclick: () => PARIS.openLive(leg(n)) }, h('b', { class: 'num' }, all ? (under ? `${n - 1}−` : `${n}+`) : n === 1 ? 'Victoire' : PARIS.edge(n)), h('small', null, percent(p)), h('small', { class: 'odd' }, `cote ${cote(p)}`)); };
   return h('section', { class: 'card stack', 'data-k': 'now' }, h('h2', null, 'Chances en direct'),
     seg('Pari en direct', [['both', `Total ${T.word}`], ['away', g.away.name], ['home', g.home.name]], who, (v) => pick('now', v)()),
     all && seg('Sens', [['over', 'ou plus'], ['under', 'ou moins']], choice.dir, (v) => pick('dir', v)()),
     shown.length ? h('div', { class: 'scrollx ladder', 'data-rail': `now-${who}` }, shown.map(rung)) : h('p', { class: 'empty' }, 'Plus rien à jouer sur ce pari.'),
-    h('p', { class: 'note' }, `${all ? '' : 'Handicap de l\'équipe à la fin du match. '}La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. Le direct a un peu de retard, vérifie le score avant de miser. ${C.liveNote}`));
+    h('p', { class: 'note' }, `${all ? '' : 'Handicap de l\'équipe à la fin du match. '}La cote affichée est la cote juste : un pari ne vaut le coup que si ton bookmaker propose plus. Touche un palier pour enregistrer un pari pris en direct. ${C.liveNote}`));
 }
 
 // Direct ou résultat : mes paris sur ce match, meilleurs joueurs, score par période, comparaison des équipes.
