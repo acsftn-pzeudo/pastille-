@@ -296,6 +296,10 @@ function story(g, r, open) {
    ça passe 57 % du temps. Moyenne d'avant-match x temps restant ; ce que le joueur a déjà fait ne prédit presque rien,
    sauf pour les arrêts (l'équipe d'en face tire beaucoup ou peu ce soir-là). Les buts tombent plus vite en fin de match. */
 const early = (f) => Math.min(1, 3 * f); // au coup d'envoi, on part exactement de la chance d'avant-match
+// Buts en plus en fin de match : l'équipe menée sort son gardien, et il se marque 3 à 5 fois plus de buts dans les deux dernières
+// minutes quand l'écart est d'un ou deux. Mesuré sur 557 matchs, selon les minutes restantes et l'écart.
+const part = (x) => Math.min(1, Math.max(0, x));
+const rush = (minutes, gap) => (gap === 1 ? 0.45 * part(minutes / 1.7) * part((20 - minutes) / 17) : gap === 2 ? 0.5 * part(minutes / 1.3) * part((24 - minutes) / 18) : gap === 3 ? 0.42 * part((minutes - 1) / 3.5) * part((24 - minutes) / 18) : 0);
 function chanceNow(leg, r) {
   if (leg.p == null || r?.state !== 'in') return null;
   const up = leg.dir === 'over', need = up ? leg.n : leg.n + 1, first = up ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
@@ -316,7 +320,8 @@ function chanceNow(leg, r) {
       const law = (x) => (who === 'both' ? scores(x / 2, x / 2) : scores(x, 3.05)).least(who === 'both' ? who : 'home', need);
       const x = solve(`${who}|${need}|${first}`, 0.2, 15, (v) => law(v) < first), left = (1 - f) * (1 + 0.1 * early(f));
       const own = who === 'both' ? x / 2 : x, foe = who === 'both' ? x / 2 : 3.05;
-      c = (who === 'away' ? scores(foe * left, own * left, r.home, r.away) : scores(own * left, foe * left, r.home, r.away)).least(who, need);
+      const [h, a] = who === 'away' ? [foe, own] : [own, foe], more = rush(60 * (1 - f), Math.abs(r.home - r.away)), top = r.home > r.away ? 0.6 : 0.4; // l'équipe devant en marque un peu plus
+      c = scores(h * left + top * more, a * left + (1 - top) * more, r.home, r.away).least(who, need);
     }
   } else {
     if (!LINES[leg.k]) return null;

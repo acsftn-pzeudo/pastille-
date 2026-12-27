@@ -171,7 +171,7 @@ const above = (center, sd, n) => { // P(points >= n), loi normale
 
 /* Écart final : une courbe en cloche d'écart type 13, centrée pour redonner la cote du vainqueur. Vérifié sur les 458 matchs
    de la saison, 4 580 handicaps : 25 % annoncé, 25 % réel ; 65 pour 61 ; 85 pour 83. Jamais d'égalité, d'où le cas n = 1. */
-const GAP = 13;
+const GAP = 13, OVERTIME = 300 / 2880;
 const atLeast = (center, sd, n) => above(center, sd, n === 1 || n === 0 ? 0.5 : n);
 const middle = (e, g) => (g.win ? solve(`avance|${g.win}`, -45, 45, (x) => atLeast(x, GAP, 1) < g.win) : g.line ? -g.spread : e.home - e.away);
 const margin = (e, g, n) => atLeast(middle(e, g), GAP, n);
@@ -239,20 +239,30 @@ function read(data, r, sides, status) {
    quand elle annonce 55 %, ça passe 55 % du temps, du premier quart-temps à la fin.
    Moyenne attendue d'avant-match x temps restant, à peine corrigée par ce que le joueur a déjà fait (0,1 : un bon départ
    ne prédit presque rien), et réduite quand le match est plié, parce que les titulaires sortent. */
+// Points en plus dans les dernières minutes : fautes volontaires et lancers francs quand c'est serré, rien à jouer quand c'est plié.
+// Mesuré sur 458 matchs, selon les minutes restantes et l'écart au score.
+const part = (x) => Math.min(1, Math.max(0, x));
+const rush = (minutes, gap) => (minutes <= 0 ? 0 : 2.4 * part((6 - minutes) / 4) * part((10 + 3 * minutes - gap) / 4) - 1.2 * part((10 - minutes) / 4) * part((gap - 16) / 6));
 function chanceNow(leg, r) {
   if (leg.p == null || r?.state !== 'in') return null;
   const over = leg.dir === 'over', need = over ? leg.n : leg.n + 1, before = over ? leg.p : 1 - leg.p; // tout se calcule en « ou plus »
-  const f = Math.min(1, r.at / 2880), left = r.at < 2880 ? 1 - f : ((300 - ((r.at - 2880) % 300)) % 300) / 2880;
+  const f = Math.min(1, r.at / 2880), left = r.at < 2880 ? 1 - f : ((300 - ((r.at - 2880) % 300)) % 300) / 2880 || (r.home === r.away ? OVERTIME : 0);
+  // Une fin de match serrée peut partir en prolongation : 5 minutes de points en plus.
+  const lead = (1 - 0.35 * left) * (r.home - r.away), wide = GAP * left ** 0.4 + 0.3;
+  const extra = r.at < 2880 ? Math.max(0, 10 * f - 9) * (above(lead, wide, 0) - above(lead, wide, 1)) : 0;
   let c;
   if (leg.t === 'w') {
     if (need === 1 && r.win != null) return leg.who === 'home' ? r.win : 1 - r.win; // ESPN recalcule cette chance à chaque action
     const start = solve(`w|${need}|${before}`, need - 60, need + 60, (x) => atLeast(x, GAP, need) < before), now = leg.who === 'home' ? r.home - r.away : r.away - r.home;
-    c = atLeast(now + left * start, GAP * Math.sqrt(left) + 1, need);
+    const more = atLeast(OVERTIME * start, 5.5, need);
+    c = atLeast((1 - 0.35 * left) * now + left * start, wide, need); // une avance prise tôt fond souvent (réglé sur 110 matchs rejoués)
+    c += need > 1 ? extra * more : need < 0 ? -extra * (1 - more) : 0;
   } else if (leg.t === 'g') {
     const [sd, live, more] = leg.who === 'both' ? [18, 16, 1.5] : [11.5, 10.2, 1];
     const center = solve(`${leg.who}|${need}|${before}`, need - 90, need + 90, (x) => above(x, sd, need) < before);
-    const now = leg.who === 'both' ? r.home + r.away : r[leg.who];
-    c = now >= need ? 1 : above(now + left * ((1 - 0.2 * f) * center + 0.2 * now), live * Math.sqrt(left) + more, need);
+    const seen = leg.who === 'both' ? r.home + r.away : r[leg.who], now = seen + rush(48 * (1 - f), Math.abs(r.home - r.away)) / (leg.who === 'both' ? 1 : 2);
+    c = seen >= need ? 1 : above(now + left * ((1 - 0.2 * f) * center + 0.2 * seen), live * Math.sqrt(left) + more, need);
+    if (c < 1) c += extra * (above(now + left * center + OVERTIME * center, live * Math.sqrt(left + OVERTIME) + more, need) - c);
   } else {
     if (!LINES[leg.k]) return null;
     const line = r.players[leg.id];
