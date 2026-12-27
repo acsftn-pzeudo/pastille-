@@ -571,6 +571,7 @@ const dayStrip = (shown, dateOf, pick) => h('div', { class: 'seg week', role: 'g
 let toastTimer;
 function toast(text, action, run) {
   const box = $('toast');
+  ([sheet, finder].find((d) => d.open) || document.body).append(box); // une feuille ouverte couvre tout : le message se pose dessus
   box.replaceChildren(h('span', null, text), ...(action ? [h('button', { type: 'button', onclick: () => { box.hidden = true; run(); } }, action)] : []));
   box.hidden = false;
   clearTimeout(toastTimer);
@@ -1218,7 +1219,8 @@ function openSheet(title, view, { tall = false, kind = '', keep = false } = {}) 
   if (!sheet.open) sheet.showModal();
   $('sheet-body').scrollTop = 0;
 }
-function closeDialogs() { leaving?.cancel(); [sheet, finder].forEach((d) => d.open && d.close()); }
+const freeToast = (d) => { if (!d.open && d.contains($('toast'))) document.body.append($('toast')); };
+function closeDialogs() { leaving?.cancel(); [sheet, finder].forEach((d) => { if (d.open) d.close(); freeToast(d); }); }
 // Fermeture par l'utilisateur : la feuille redescend au lieu de disparaître d'un coup.
 let leaving = null;
 function dismiss() {
@@ -1230,6 +1232,7 @@ function dismiss() {
   const timer = setTimeout(() => { leaving?.cancel(); sheet.close(); }, 235);
   leaving = { cancel() { clearTimeout(timer); moves.forEach((m) => m.cancel()); leaving = null; } };
 }
+[sheet, finder].forEach((d) => d.addEventListener('close', () => freeToast(d)));
 sheet.addEventListener('close', () => { if (!sheet.open) { sheetView = null; sheetBack = null; sheet.style.transform = ''; } });
 [sheet, finder].forEach((d) => d.addEventListener('click', (e) => {
   if (e.target !== d) return; // clic sur le fond

@@ -173,10 +173,20 @@ const PARIS = (() => {
   }
   const oopsLine = () => h('p', { class: 'bad', role: 'alert' }, oops);
 
+  const toPlayer = (l) => visit(l.s, { id: l.id, name: l.name, color: l.color, photo: SPORTS[l.s].face?.(l.id) }, { stat: l.k, n: l.n, dir: l.dir });
+  // Vider ou retirer se rattrape toujours.
+  const without = (list, text) => { const before = legs(); setLegs(list); toast(text, 'Annuler', () => setLegs(before)); };
+  // Dans un combiné de trois paris ou plus : celui qui fait le plus baisser la chance, s'il se détache.
+  function weakest(now, c) {
+    if (c == null || now.length < 3) return null;
+    const [a, b] = now.map((l) => ({ l, p: together(now.filter((x) => x !== l)) })).sort((x, y) => y.p - x.p);
+    return a.p - b.p > 0.015 ? a : null;
+  }
+
   function ticketView() {
     const now = fresh(true);
     if (!now.length) return [h('div', { class: 'empty' }, h('b', null, 'Ticket vide'), 'Touche + à côté d\'un pari pour l\'ajouter ici. Ajoutes-en plusieurs pour faire un combiné.')];
-    const c = together(now);
+    const c = together(now), weak = weakest(now, c);
     const box = h('div', { id: 'verdict', class: 'stack', 'data-solid': true }, verdict(c));
     const again = () => box.replaceChildren(...verdict(c));
     const save = () => {
@@ -188,19 +198,20 @@ const PARIS = (() => {
       setLegs([]);
     };
     return [
-      h('div', { class: 'card legs' }, now.map((l) => h('div', { class: 'leg' }, face(l),
-        h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l)), h('small', null, l.gone ? h('span', { class: 'bad' }, l.gone) : SPORTS[l.s]?.started?.(l.gid) ? h('span', { class: 'bad' }, 'Match commencé') : l.match)),
+      h('div', { class: 'card legs' }, now.map((l) => h('div', { class: 'leg' }, h(l.t === 'p' ? 'button' : 'div', l.t === 'p' ? { type: 'button', class: 'pick-in', 'data-k': `see-${slot(l)}`, onclick: () => toPlayer(l) } : { class: 'pick-in' }, face(l),
+        h('span', { class: 'txt' }, h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l)), h('small', null, l.gone ? h('span', { class: 'bad' }, l.gone) : SPORTS[l.s]?.started?.(l.gid) ? h('span', { class: 'bad' }, 'Match commencé') : l.match))),
         h('b', { class: 'num leg-p' }, l.p == null ? '–' : percent(l.p)),
-        h('button', { type: 'button', class: 'drop', 'data-k': `drop-${slot(l)}`, 'aria-label': `Retirer ${l.name}, ${legText(l)}`, onclick: () => setLegs(legs().filter((x) => !same(x, l))) }, icon('close'))))),
+        h('button', { type: 'button', class: 'drop', 'data-k': `drop-${slot(l)}`, 'aria-label': `Retirer ${l.name}, ${legText(l)}`, onclick: () => without(legs().filter((x) => !same(x, l)), 'Pari retiré du ticket') }, icon('close'))))),
       h('div', { class: 'card stack' },
         h('dl', { class: 'chances' }, h('div', null, h('dt', null, now.length > 1 ? 'Chance que tout passe' : 'Chance que ça passe'), h('dd', { class: 'num' }, c == null ? '–' : percent(c))), h('div', null, h('dt', null, 'Cote juste'), h('dd', { class: 'num' }, c == null ? '–' : cote(c)))),
+        weak && h('p', { class: 'note' }, `Le plus risqué : ${weak.l.name}. Sans ce pari : ${percent(weak.p)} de chance, cote juste ${cote(weak.p)}.`),
         c == null && h('p', { class: 'note' }, 'Un des paris ne peut pas être estimé (stat rare, trop peu de matchs, ou duel avec un joueur déjà dans le ticket). Tu peux quand même l\'enregistrer.'),
         now.some((l, i) => l.gid && now.findIndex((x) => x.gid === l.gid) < i) && h('p', { class: 'note' }, 'Plusieurs paris sur le même match : le calcul tient compte de leur lien.'),
         h('div', { class: 'two' }, field('Cote du bookmaker', 'odds', typed.odds, (v) => { typed.odds = v; again(); }, { placeholder: '1,85' }), field('Mise (€)', 'stake', typed.stake, (v) => { typed.stake = v; again(); }, { placeholder: '10' })),
         box, oops && oopsLine(),
         h('button', { type: 'button', class: 'primary', 'data-k': 'save', onclick: save }, 'Enregistrer dans Mes paris')),
       h('p', { class: 'note' }, 'Le site ne place pas le pari chez un bookmaker, il le garde pour suivre ton résultat.'),
-      h('div', { class: 'two' }, h('button', { type: 'button', class: 'link', 'data-k': 'empty', onclick: () => { closeDialogs(); setLegs([]); } }, 'Vider le ticket'), shareLink(now, c))].filter(Boolean);
+      h('div', { class: 'two' }, h('button', { type: 'button', class: 'link', 'data-k': 'empty', onclick: () => { closeDialogs(); without([], 'Ticket vidé'); } }, 'Vider le ticket'), shareLink(now, c))].filter(Boolean);
   }
   function openTicket() { oops = ''; openSheet(legs().length > 1 ? 'Mon combiné' : 'Mon ticket', ticketView, { kind: 'ticket', keep: true }); }
 
@@ -346,7 +357,7 @@ const PARIS = (() => {
       h('span', { class: 'txt' }, big && l.t !== 'm' ? [h('b', null, l.name), h('b', { class: 'x-bet' }, legText(l))] : h('b', null, l.t === 'm' ? l.name : `${l.t !== 'p' || l.name.length + legText(l).length < 32 ? l.name : `${l.name[0]}.\u00a0${tail(l.name)}`}, ${legText(l).replaceAll(' ', '\u00a0')}`), f.live ? run(l, f, quiet) : text && h('small', null, text)),
       f.live && f.p != null && !alone && h('b', { class: 'num b-now', 'data-roll': '', 'aria-label': `Chance en direct ${percent(f.p)}` }, percent(f.p))];
     if (!big || l.t !== 'p') return h('span', { class: 'b-leg' }, kids);
-    const go = typeof big === 'function' ? () => big(l) : () => visit(l.s, { id: l.id, name: l.name, color: l.color, photo: SPORTS[l.s].face?.(l.id) }, { stat: l.k, n: l.n, dir: l.dir });
+    const go = () => (typeof big === 'function' ? big : toPlayer)(l);
     return h('button', { type: 'button', class: 'b-leg', 'data-k': `leg-${slot(l)}`, onclick: go }, kids, chevron());
   }
   const WORDS = { won: 'Gagné', lost: 'Perdu', void: 'Remboursé', fix: 'Cote à corriger', open: 'En cours' };

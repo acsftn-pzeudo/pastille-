@@ -822,6 +822,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 .legs { padding-block: 4px; }
 .leg { position: relative; display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 8px 0; }
 .leg + .leg::before { left: 52px; right: -16px; }
+.leg .pick-in { min-height: 60px; margin-left: -8px; padding: 0 0 0 8px; }
 .leg-p { font-size: 18px; }
 .drop { flex: none; width: 44px; height: 44px; margin: 0 -12px 0 -6px; display: grid; place-items: center; color: var(--ink-2); }
 .drop .i { width: 20px; height: 20px; stroke-width: 2.4; }
@@ -910,6 +911,7 @@ label.item select.on { color: var(--tint); font-weight: 600; }
 
 /* Message bref en bas de l'écran */
 .toast { position: fixed; z-index: 30; left: 50%; bottom: calc(var(--tabs) + 14px); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; width: max-content; max-width: calc(100vw - 32px); min-height: 48px; padding: 4px 18px; border-radius: 24px; background: #2b2b2f; color: #fff; font-size: 15px; font-weight: 500; box-shadow: var(--shadow); animation: rise .35s var(--spring); }
+dialog[open] > .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
 .toast:has(button) { padding-right: 6px; }
 .toast button { min-height: 40px; padding: 0 14px; border-radius: 20px; color: #7fbcff; font-weight: 600; }
 .toast button:active { background: rgba(255, 255, 255, .14); }
